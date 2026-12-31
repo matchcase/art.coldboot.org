@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="GAZE-TEXT: Multi-viewer webcam eye-tracked masked text diffusion installation.">
+    <title>GAZE-TEXT | art.coldboot.org</title>
+    <link rel="icon" type="image/png" href="../favicon.png">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <style>
+      :root {
+        --bg: #07090d;
+        --panel: rgba(9, 13, 21, 0.86);
+        --border: rgba(245, 199, 116, 0.25);
+        --text: #eef1f7;
+        --muted: #93a0b6;
+        --gold: #f5c774;
+        --cyan: #7ecbff;
+      }
+      * { box-sizing: border-box; margin: 0; padding: 0; }
+      html, body {
+        width: 100%; height: 100%; overflow: hidden;
+        background: var(--bg); color: var(--text);
+        font-family: Inter, sans-serif;
+      }
+      #canvas {
+        position: fixed; inset: 0; width: 100%; height: 100%; display: block;
+        cursor: crosshair;
+      }
+      .topbar {
+        position: fixed; top: 10px; left: 12px; right: 12px; z-index: 20;
+        display: flex; align-items: center; justify-content: space-between;
+        gap: 8px; flex-wrap: wrap; pointer-events: none;
+      }
+      .group { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; pointer-events: auto; }
+      .chip, button {
+        font-family: inherit; font-size: 12.5px; color: var(--text);
+        background: var(--panel); border: 1px solid var(--border);
+        border-radius: 8px; padding: 6px 10px;
+        backdrop-filter: blur(10px); text-decoration: none;
+        cursor: pointer; transition: border-color 0.15s, background-color 0.15s;
+      }
+      button:hover, a.chip:hover {
+        border-color: rgba(245, 199, 116, 0.72);
+        background: rgba(21, 27, 40, 0.94);
+      }
+      button.primary {
+        background: var(--gold); color: #090b10; border-color: var(--gold); font-weight: 600;
+      }
+      button.primary:hover { background: #ffda94; }
+      button.active { border-color: var(--cyan); color: var(--cyan); }
+      .footer-bar {
+        position: fixed; left: 12px; right: 12px; bottom: 20px; z-index: 20;
+        display: flex; align-items: center; justify-content: space-between;
+        gap: 8px; flex-wrap: wrap; pointer-events: none;
+      }
+      .status {
+        font-family: 'JetBrains Mono', monospace; font-size: 11px; color: var(--muted);
+        background: var(--panel); border: 1px solid rgba(255,255,255,0.1);
+        border-radius: 8px; padding: 5px 10px; backdrop-filter: blur(8px);
+        pointer-events: auto;
+      }
+      .welcome {
+        position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%);
+        z-index: 30; max-width: 470px; width: calc(100% - 32px);
+        background: rgba(8, 12, 20, 0.93); border: 1px solid var(--border);
+        border-radius: 12px; padding: 22px; text-align: center;
+        backdrop-filter: blur(14px);
+      }
+      .welcome h1 {
+        font-family: Newsreader, Georgia, serif; font-weight: 400;
+        font-size: 1.55rem; color: var(--gold); margin-bottom: 10px;
+      }
+      .welcome p {
+        font-size: 0.9rem; color: #c8d2e5; line-height: 1.55; margin-bottom: 14px;
+      }
+      .welcome .note {
+        font-size: 0.78rem; color: var(--muted); margin-bottom: 16px;
+      }
+      .actions { display: flex; justify-content: center; gap: 10px; flex-wrap: wrap; }
+      video#webcam { display: none; }
+      @media (max-width: 640px) {
+        .chip, button { font-size: 11.5px; padding: 5px 8px; }
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="canvas"></canvas>
+    <video id="webcam" playsinline muted autoplay></video>
+
+    <div class="topbar">
+      <div class="group">
+        <a class="chip" href="../">← art.coldboot.org</a>
+        <button id="btn-cam" class="primary" type="button">Enable Webcam Eyes</button>
+        <button id="btn-calib" type="button" title="4-corner eye calibration [C]">Calibrate (C)</button>
+        <button id="btn-mouse" class="active" type="button" title="Toggle mouse/touch gaze [G]">Mouse Gaze: ON</button>
+      </div>
+      <div class="group">
+        <button id="btn-diffuse" type="button" title="Trigger masked diffusion pass now [Space]">Re-Diffuse (Space)</button>
+        <button id="btn-bias-down" type="button" title="Decrease gaze attention bias [-]">Bias −</button>
+        <button id="btn-bias-up" type="button" title="Increase gaze attention bias [+]">Bias +</button>
+        <button id="btn-hud" type="button" title="Toggle Operator Studio HUD [Tab]">HUD (Tab)</button>
+        <button id="btn-reset" type="button" title="Reset passage [R]">Reset</button>
+        <button id="btn-fs" type="button">Fullscreen</button>
+      </div>
+    </div>
+
+    <div class="footer-bar">
+      <div class="status" id="status">Reading turns into editing: gaze or hover words to anchor them in gold.</div>
+      <div class="status" id="engine-note">Browser Masked-Diffusion Field · Full MDLM-OWT DiT on GitHub</div>
+    </div>
+
+    <div class="welcome" id="welcome">
+      <h1>GAZE-TEXT</h1>
+      <p>
+        Words that hold your gaze glow amber-gold and survive the next masked diffusion pass; peripheral words dissolve into shimmering probability mist and regenerate around what you chose to read.
+      </p>
+      <p class="note">
+        Webcam eye tracking uses MediaPipe Iris + Eye-Look blendshapes + 3D head pose for up to 4 viewers, 100% locally in your browser. Tip: run quick 4-corner calibration (<strong>C</strong>) for crisp webcam accuracy.
+      </p>
+      <div class="actions">
+        <button id="welcome-cam" class="primary" type="button">Enable Webcam Eye Tracking</button>
+        <button id="welcome-mouse" type="button">Use Mouse / Touch Gaze</button>
+      </div>
+    </div>
+
+    <script type="module" src="gaze-text.js"></script>
+  </body>
+</html>

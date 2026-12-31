@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Interactive browser installations by Sarthak Shah: MIRROR (3D Gaussian Splatting Pepper's Ghost) and GAZE-TEXT (Eye-Tracked Masked Text Diffusion).">
+    <meta property="og:title" content="art.coldboot.org | Interactive Installations">
+    <meta property="og:description" content="MIRROR and GAZE-TEXT: live webcam interactive installations running 100% client-side in your browser.">
+    <meta property="og:url" content="https://art.coldboot.org">
+    <meta property="og:type" content="website">
+    <title>art.coldboot.org</title>
+    <link rel="icon" type="image/png" href="favicon.png">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="styles.css">
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="header-inner">
+        <a class="brand" href="./">art.coldboot.org</a>
+        <nav class="site-nav" aria-label="Primary">
+          <a href="mirror/">MIRROR</a>
+          <a href="gaze-text/">GAZE-TEXT</a>
+          <a href="https://coldboot.org/#about">coldboot.org ↗</a>
+          <a href="https://github.com/matchcase/mirror">Source ↗</a>
+        </nav>
+      </div>
+    </header>
+
+    <main class="gallery">
+      <section class="hero">
+        <p class="eyebrow">Interactive Installations · Sarthak Shah (matchcase)</p>
+        <h1>Real-time webcam pieces running directly in your browser.</h1>
+        <p class="lede">
+          Both works run <strong>100% client-side</strong> using WebGL2 and in-browser MediaPipe face/iris tracking, so no camera frame ever leaves your device. Each piece also runs immediately without a camera using interactive mouse/touch controls.
+        </p>
+      </section>
+
+      <section class="pieces" aria-label="Installations">
+        <article class="piece piece-mirror">
+          <a class="piece-visual" href="mirror/" aria-label="Launch MIRROR installation">
+            <canvas id="preview-mirror" width="640" height="400"></canvas>
+            <span class="badge">WebGL2 · 3D Gaussian Splatting</span>
+          </a>
+          <div class="piece-body">
+            <div class="piece-head">
+              <h2>MIRROR</h2>
+              <span class="meta">Pepper’s Ghost · 468 Landmarks</span>
+            </div>
+            <p>
+              Projects a floating holographic portrait rendered from thousands of anisotropic EWA 3D Gaussian splats. With webcam access, the bust follows your head pose, expression, and live lighting, dissolves into a drifting cloud of light, and reforms blending features drawn from previous visitors in memory.
+            </p>
+            <ul class="features">
+              <li><strong>Orbit 3D</strong>, <strong>4-Side Pyramid</strong> (place a clear acrylic pyramid on your screen), and <strong>Single 45°</strong> modes</li>
+              <li>Real-time MediaPipe 468-landmark face tracking + live gallery-memory reverse diffusion</li>
+              <li>Export the live bust as a standard <code>.ply</code> 3D Gaussian splat file</li>
+            </ul>
+            <div class="piece-actions">
+              <a class="btn btn-primary" href="mirror/">Launch MIRROR →</a>
+              <a class="btn btn-ghost" href="mirror/?mode=pyramid4">Open 4-Side Pyramid</a>
+            </div>
+          </div>
+        </article>
+
+        <article class="piece piece-gaze">
+          <a class="piece-visual" href="gaze-text/" aria-label="Launch GAZE-TEXT installation">
+            <canvas id="preview-gaze" width="640" height="400"></canvas>
+            <span class="badge">Iris Tracking · Masked Text Diffusion</span>
+          </a>
+          <div class="piece-body">
+            <div class="piece-head">
+              <h2>GAZE-TEXT</h2>
+              <span class="meta">Multi-Viewer Eye Tracking · 4-Point Calibration</span>
+            </div>
+            <p>
+              Turns reading into editing. Words that hold a reader’s gaze accumulate warm amber-gold attention and survive the next masked diffusion pass, pulling the surrounding prose into their semantic orbit while unwatched text dissolves and regenerates.
+            </p>
+            <ul class="features">
+              <li>Live webcam iris + eye-look blendshape + head-pose tracking for up to 4 simultaneous viewers</li>
+              <li>Built-in 4-corner ridge-regressed screen calibration (<code>C</code>) with blink freezing</li>
+              <li>Seamless mouse/touch gaze mode (<code>G</code>) and Operator Studio HUD (<code>Tab</code>)</li>
+            </ul>
+            <div class="piece-actions">
+              <a class="btn btn-primary" href="gaze-text/">Launch GAZE-TEXT →</a>
+              <a class="btn btn-ghost" href="gaze-text/?hud=1">Launch with Studio HUD</a>
+            </div>
+          </div>
+        </article>
+      </section>
+
+      <footer class="site-footer">
+        <p>Privacy: camera streams are processed solely in browser memory via WebAssembly/WebGL and never transmitted.</p>
+        <p>Full desktop Python/PyTorch editions (ModernGL + full <code>kuleshov-group/mdlm-owt</code> DiT): <a href="https://github.com/matchcase/mirror">github.com/matchcase/mirror</a> · <a href="https://coldboot.org">coldboot.org</a></p>
+      </footer>
+    </main>
+
+    <script>
+      // Ambient lightweight previews on the gallery landing cards
+      (function () {
+        const mc = document.getElementById('preview-mirror');
+        const mctx = mc.getContext('2d');
+        const pts = [];
+        for (let i = 0; i < 420; i++) {
+          const u = (Math.random() - 0.5) * Math.PI * 1.1;
+          const v = (Math.random() - 0.5) * Math.PI * 0.9;
+          const r = 0.85 + 0.14 * Math.cos(u * 2) * Math.cos(v * 2) + (Math.random() - 0.5) * 0.08;
+          pts.push({
+            x: Math.sin(u) * Math.cos(v) * r * 0.72,
+            y: Math.sin(v) * r * 0.95,
+            z: Math.cos(u) * Math.cos(v) * r * 0.72,
+            s: 1.5 + Math.random() * 3.8,
+            aura: i > 340,
+            ph: Math.random() * Math.PI * 2,
+          });
+        }
+        const gc = document.getElementById('preview-gaze');
+        const gctx = gc.getContext('2d');
+        const words = 'light folds across the dark glass while every lingering glance anchors a phrase in gold and peripheral syntax dissolves back into shimmering probability mist waiting for the next breath of attention'.split(' ');
+
+        function tick(now) {
+          const t = now * 0.001;
+          // MIRROR card ambient hologram
+          mctx.fillStyle = '#05070b';
+          mctx.fillRect(0, 0, mc.width, mc.height);
+          const rot = Math.sin(t * 0.55) * 0.55;
+          const cr = Math.cos(rot), sr = Math.sin(rot);
+          const dissolve = Math.max(0, Math.sin(t * 0.45) - 0.55) * 2.2;
+          const cx = mc.width * 0.5, cy = mc.height * 0.52, sc = 135;
+          for (const p of pts) {
+            const d = dissolve * (p.aura ? 1.5 : 0.42);
+            const px = p.x + Math.sin(t * 1.8 + p.ph) * d;
+            const py = p.y + Math.cos(t * 1.4 + p.ph * 1.3) * d;
+            const pz = p.z + Math.sin(t * 1.5 + p.ph * 0.7) * d;
+            const rx = px * cr + pz * sr;
+            const rz = -px * sr + pz * cr;
+            const persp = 2.4 / (2.4 - rz);
+            const sx = cx + rx * sc * persp;
+            const sy = cy - py * sc * persp;
+            const rim = Math.max(0, 1 - Math.abs(rz));
+            const alpha = (p.aura ? 0.25 : 0.62) * (0.55 + 0.45 * persp);
+            const rad = p.s * persp * (1 + dissolve * 0.6);
+            const g = mctx.createRadialGradient(sx, sy, 0, sx, sy, rad * 2.2);
+            const col = p.aura ? `rgba(128,218,255,${alpha})` : `rgba(${Math.round(170 + 75 * rim)},${Math.round(212 + 38 * rim)},255,${alpha})`;
+            g.addColorStop(0, col);
+            g.addColorStop(1, 'rgba(0,0,0,0)');
+            mctx.fillStyle = g;
+            mctx.beginPath();
+            mctx.arc(sx, sy, rad * 2.2, 0, Math.PI * 2);
+            mctx.fill();
+          }
+
+          // GAZE-TEXT card ambient typography
+          gctx.fillStyle = '#07090d';
+          gctx.fillRect(0, 0, gc.width, gc.height);
+          const gx = gc.width * (0.5 + 0.28 * Math.cos(t * 0.65));
+          const gy = gc.height * (0.5 + 0.22 * Math.sin(t * 0.92));
+          const halo = gctx.createRadialGradient(gx, gy, 0, gx, gy, 130);
+          halo.addColorStop(0, 'rgba(255,196,108,0.22)');
+          halo.addColorStop(1, 'rgba(7,9,13,0)');
+          gctx.fillStyle = halo;
+          gctx.fillRect(0, 0, gc.width, gc.height);
+
+          gctx.font = '23px Newsreader, Georgia, serif';
+          let x = 36, y = 78;
+          for (let i = 0; i < words.length; i++) {
+            const w = words[i] + ' ';
+            const tw = gctx.measureText(w).width;
+            if (x + tw > gc.width - 36) { x = 36; y += 38; }
+            const dx = (x + tw * 0.5) - gx, dy = (y - 8) - gy;
+            const heat = Math.exp(-(dx * dx / 18000 + dy * dy / 7000));
+            const masked = heat < 0.14 && ((Math.floor(t * 3) + i * 5) % 9 === 0);
+            if (masked) {
+              gctx.fillStyle = 'rgba(72,102,138,0.72)';
+              gctx.fillText('····', x, y);
+            } else {
+              const r = Math.round(98 + 157 * heat);
+              const gr = Math.round(108 + 114 * heat);
+              const b = Math.round(126 - 14 * heat);
+              gctx.fillStyle = `rgb(${r},${gr},${b})`;
+              gctx.fillText(w, x, y);
+              if (heat > 0.55) {
+                gctx.fillStyle = `rgba(255,206,112,${(heat - 0.55) * 1.4})`;
+                gctx.fillRect(x, y + 5, tw - 6, 1.5);
+              }
+            }
+            x += tw;
+          }
+          requestAnimationFrame(tick);
+        }
+        requestAnimationFrame(tick);
+      })();
+    </script>
+  </body>
+</html>
