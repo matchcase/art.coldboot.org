@@ -1,0 +1,77 @@
+/* Shared by the exhibition page and both rooms: typefaces, tokens and the
+   few primitives (links, arrows, focus) that have to match everywhere. */
+@font-face {
+  font-family: Inter;
+  src: url('gazer/vendor/inter-latin-wght-normal.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: Newsreader;
+  src: url('gazer/vendor/newsreader-latin-wght-normal.woff2') format('woff2');
+  font-weight: 200 800;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  src: url('gazer/vendor/jetbrains-mono-latin-wght-normal.woff2') format('woff2');
+  font-weight: 100 800;
+  font-display: swap;
+}
+
+:root {
+  /* Page */
+  --paper: #ffffff;
+  --ceramic: #f7f8fa;
+  --ink: #11131a;
+  --soft: #4b505d;
+  --rule: #b9c3e2;
+  --cobalt: #3554b0;
+
+  /* Works */
+  --black: #000000;
+  --midnight: #090c11;
+  --gold: #ffd27a;
+  --ice: #81ddf4;
+
+  /* Rooms */
+  --room-panel: #12161c;
+  --room-glass: rgba(18, 22, 28, .92);
+  --room-edge: rgba(255, 255, 255, .15);
+  --room-rule: #303641;
+  --room-ink: #e8ebf0;
+  --room-muted: #a0a8b5;
+
+  --sans: Inter, "Helvetica Neue", Arial, sans-serif;
+  --serif: Newsreader, Georgia, "Times New Roman", serif;
+  --mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+* { margin: 0; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body { font-family: var(--sans); -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
+[hidden] { display: none !important; }
+
+/* The bundled Latin faces carry no arrows, and some phones substitute an
+   emoji. The character stays in the text; the shape is drawn here. */
+.arrow {
+  display: inline-block;
+  width: .62em;
+  height: .62em;
+  overflow: hidden;
+  font-style: normal;
+  line-height: 1;
+  background: currentColor;
+  -webkit-mask: var(--arrow) center / contain no-repeat;
+  mask: var(--arrow) center / contain no-repeat;
+}
+.arrow.out {
+  --arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%23000' stroke-width='1.5'%3E%3Cpath d='M1.2 10.8 10.6 1.4M3 1.4h7.6V9'/%3E%3C/svg%3E");
+  margin-left: .22em;
+}
+.arrow.back {
+  --arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%23000' stroke-width='1.4'%3E%3Cpath d='M11.6 6H1.2M5.6 1.4 1 6l4.6 4.6'/%3E%3C/svg%3E");
+  width: 12px;
+  height: 12px;
+}

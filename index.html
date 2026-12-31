@@ -3,114 +3,137 @@
   <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="description" content="Interactive browser installations by Sarthak Shah: MIRROR (3D holographic Pepper's Ghost) and GAZE-TEXT (Eye-Tracked Masked Text Diffusion).">
-    <meta property="og:title" content="art.coldboot.org | Interactive Installations">
-    <meta property="og:description" content="MIRROR and GAZE-TEXT: live webcam interactive installations running 100% client-side in your browser.">
+    <meta name="description" content="Interactive works by Sarthak Shah. Mirror, a portrait that follows your expression, and Gazer, a page that rewrites itself around the words you linger on.">
+    <meta property="og:title" content="Interactive works by Sarthak Shah">
+    <meta property="og:description" content="Art that looks back. Two installations: Mirror and Gazer.">
+    <meta property="og:image" content="https://art.coldboot.org/img/pyramid-plate.webp">
     <meta property="og:url" content="https://art.coldboot.org">
     <meta property="og:type" content="website">
-    <meta name="theme-color" content="#1f86ea">
-    <title>art.coldboot.org</title>
+    <meta name="theme-color" content="#ffffff">
+    <title>Interactive works · art.coldboot.org</title>
+    <link rel="canonical" href="https://art.coldboot.org/">
     <link rel="icon" type="image/png" href="favicon.png">
-    <link rel="preload" as="image" href="img/pavilion.webp" type="image/webp" media="(min-width: 760px)">
-    <link rel="preload" as="image" href="img/pavilion-orb.webp" type="image/webp" media="(max-width: 759.98px)">
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="aero.css">
+    <link rel="preload" as="font" type="font/woff2" href="gazer/vendor/inter-latin-wght-normal.woff2" crossorigin>
+    <link rel="preload" as="font" type="font/woff2" href="gazer/vendor/newsreader-latin-wght-normal.woff2" crossorigin>
+    <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+    <link rel="stylesheet" href="catalogue.css">
     <link rel="stylesheet" href="styles.css">
   </head>
   <body>
-    <header class="bar">
-      <a class="mark" href="./"><i aria-hidden="true"></i>art.coldboot.org</a>
-      <nav aria-label="Primary">
-        <a href="mirror/">MIRROR</a>
-        <a href="gaze-text/">GAZE-TEXT</a>
-        <a href="https://coldboot.org">coldboot.org</a>
-        <a href="https://toys.coldboot.org">toys.coldboot.org</a>
-        <a href="https://github.com/matchcase/mirror">Source</a>
-      </nav>
-    </header>
+    <div class="sheet">
+      <header class="masthead">
+        <a class="brand" href="./">art.coldboot.org</a>
+        <nav aria-label="Primary">
+          <a href="https://coldboot.org">coldboot.org</a>
+          <a href="https://toys.coldboot.org">Toys</a>
+          <a href="https://github.com/matchcase/mirror">Source</a>
+        </nav>
+      </header>
 
-    <main>
-      <section class="hall" id="hall">
-        <div class="sky" aria-hidden="true"></div>
-        <canvas id="air" aria-hidden="true"></canvas>
-
-        <div class="intro">
-          <h1>Art that looks back</h1>
+      <main>
+        <div class="title">
+          <h1>Interactive works</h1>
+          <p class="subtitle">Art that looks back</p>
+          <p class="credit">Sarthak Shah · 2 installations</p>
         </div>
 
-        <article class="work work-mirror">
-          <div class="scene">
-            <a class="orb" href="mirror/" aria-label="Launch MIRROR" tabindex="-1">
-              <canvas id="preview-mirror"></canvas>
-              <img src="img/orb-gloss.webp" alt="" width="529" height="529">
-            </a>
-          </div>
-          <div class="sign">
-            <h2>MIRROR</h2>
-            <p>Your portrait projected onto a floating 3D holographic bust. It follows your head and expression, sweeps apart in light, and reforms with features borrowed from earlier visitors.</p>
-            <div class="acts">
-              <a class="gel hot" href="mirror/">Launch MIRROR</a>
-              <a class="gel" href="mirror/?mode=pyramid4">4-Side Pyramid</a>
+        <div class="works">
+          <article class="work work-mirror">
+            <div class="specimen" id="specimen-mirror">
+              <img src="img/mirror-still.webp" width="1200" height="840" alt="A cold, blue-white human face floating in darkness above shoulders drawn in fine cyan lines" fetchpriority="high">
+              <canvas id="preview-mirror" aria-hidden="true"></canvas>
             </div>
-          </div>
-        </article>
+            <div class="caption">
+              <span class="no">01</span>
+              <h2>Mirror</h2>
+              <p>A portrait follows your expression, dissolves into light and returns with traces of other faces.</p>
+              <a class="enter" href="mirror/">Enter Mirror <i class="arrow out" aria-hidden="true">↗</i></a>
+            </div>
+          </article>
 
-        <article class="work work-gaze">
-          <div class="scene">
-            <a class="slab" href="gaze-text/" aria-label="Launch GAZE-TEXT" tabindex="-1">
-              <canvas id="preview-gaze"></canvas>
-            </a>
-          </div>
-          <div class="sign">
-            <h2>GAZE-TEXT</h2>
-            <p>Hold a word with your eyes and it lights up and stays. The rest of the page dissolves, then rewrites itself around what you read.</p>
-            <div class="acts">
-              <a class="gel hot" href="gaze-text/">Launch GAZE-TEXT</a>
-              <a class="gel" href="gaze-text/?hud=1">Studio HUD</a>
+          <article class="work work-gazer">
+            <div class="specimen" id="specimen-gazer">
+              <!-- Typeset still. gallery.js sets the same passage live on top of it. -->
+              <p class="passage">Light bends quietly across the silvered glass <em>where</em> every <em>reflection</em> keeps a faint afterimage of the room. A narrow beam catches dust in the dark air and turns a pane of cold glass into a floating prism.</p>
+              <canvas id="preview-gazer" aria-hidden="true"></canvas>
             </div>
-          </div>
-        </article>
-      </section>
-
-      <section class="guide">
-        <div class="guide-mirror">
-          <img src="img/pyramid.webp" alt="A clear acrylic pyramid standing on a tablet, with a glowing portrait floating inside it" width="1260" height="945" loading="lazy">
-          <div class="words">
-            <h2>Stand a pyramid on your screen</h2>
-            <p>MIRROR draws on pure black, so a clear four-sided acrylic pyramid placed on a phone or tablet lifts the portrait off the glass. One sheet of acrylic at 45° works too. Without either, orbit the bust directly on screen.</p>
-            <p>MediaPipe follows 468 points on your face, Three.js and WebGL2 project the live holographic portrait, and you can export the bust at any moment as a colored <code>.ply</code> 3D mesh.</p>
-            <div class="acts">
-              <a class="gel hot" href="mirror/?mode=pyramid4">Open 4-Side Pyramid</a>
-              <a class="gel" href="mirror/">Open Orbit 3D</a>
+            <div class="caption">
+              <span class="no">02</span>
+              <h2>Gazer</h2>
+              <p>The words you linger on remain. The rest of the page rewrites itself around them.</p>
+              <a class="enter" href="gazer/">Enter Gazer <i class="arrow out" aria-hidden="true">↗</i></a>
             </div>
-          </div>
+          </article>
         </div>
 
-        <div class="guide-gaze">
-          <div class="words">
-            <h2>Read with up to four people</h2>
-          </div>
-          <div class="copy">
-            <p>GAZE-TEXT combines iris geometry, eye-look expressions, and head pose for up to four readers in front of the camera, holding still while anyone blinks. Look at nine points once to calibrate to your screen, or click any word while looking to fine-tune.</p>
-            <div class="acts">
-              <a class="gel hot" href="gaze-text/">Launch GAZE-TEXT</a>
-              <a class="gel" href="gaze-text/?hud=1">Open Studio HUD</a>
+        <section class="notes" aria-labelledby="notes-title">
+          <h2 id="notes-title">Installation notes</h2>
+
+          <figure class="plate">
+            <img src="img/pyramid-plate.webp" width="1248" height="832" loading="lazy" alt="A clear acrylic pyramid stands point down on a tablet. Four portraits on the black screen combine into one that appears suspended inside the acrylic.">
+            <figcaption><span class="no">Fig. 01</span> Clear acrylic, display, reflected light</figcaption>
+          </figure>
+
+          <div class="text">
+            <h3>Fig. 01 · Mirror, four-sided projection</h3>
+
+            <svg class="section" viewBox="0 44 492 190" role="img" aria-labelledby="section-title">
+              <title id="section-title">Section through the pyramid. Light rises from the display, meets acrylic held at 45 degrees, and turns toward the eye. The portrait appears upright at the centre.</title>
+              <!-- far rim, then the unused left pane and its angle -->
+              <path class="fine" d="M98 66H382"/>
+              <path class="pane" d="M226 194 98 66"/>
+              <path class="fine" d="M196 194a30 30 0 0 1 8.8-21.2"/>
+              <!-- reflected image: mirror of the display across the right pane -->
+              <path class="image" d="M254 194V92"/>
+              <path class="sight" d="M254 100 335.6 112.4M254 130H318M254 160 294.1 153.9"/>
+              <!-- light: display, pane, eye -->
+              <path class="ray" d="M348 194 335.6 112.4 452 130M288 194 294.1 153.9 452 130"/>
+              <path class="ray principal" d="M318 194V130H452"/>
+              <path class="pane" d="M254 194 382 66"/>
+              <!-- display -->
+              <path class="screen" d="M60 195H420"/>
+              <path class="body" d="M60 196V201a4 4 0 0 0 4 4H416a4 4 0 0 0 4-4V196"/>
+              <!-- eye -->
+              <path class="body" d="M476 130 455 120M476 130 455 140M458.5 121.8a11 11 0 0 0 0 16.4"/>
+              <g class="labels">
+                <text x="60" y="226">Display</text>
+                <text x="92" y="58">Acrylic</text>
+                <text x="190" y="184" text-anchor="end">45°</text>
+                <text x="254" y="84" text-anchor="middle">Image</text>
+                <text x="484" y="162" text-anchor="end">Eye</text>
+              </g>
+            </svg>
+
+            <div class="note">
+              <h4>Mirror</h4>
+              <p>Set a clear acrylic pyramid point down on a tablet and the portrait lifts off the glass. A single sheet held at 45° works too. Tracking follows 468 points across the face, Three.js draws the holographic portrait, and any likeness can be kept as a colored <code>.ply</code> mesh.</p>
+              <p class="links">
+                <a href="mirror/?mode=pyramid4">Four-sided projection <i class="arrow out" aria-hidden="true">↗</i></a>
+                <a href="mirror/?mode=peppers_single">Single-pane projection <i class="arrow out" aria-hidden="true">↗</i></a>
+              </p>
+            </div>
+
+            <div class="note">
+              <h4>Gazer</h4>
+              <p>Up to four people can read together. Iris position and head pose are followed for each of them, and nine points calibrate the page to the screen. Clicking a word while looking at it refines the fit.</p>
+              <p class="links">
+                <a href="gazer/?hud=1">Studio HUD <i class="arrow out" aria-hidden="true">↗</i></a>
+              </p>
             </div>
           </div>
-        </div>
-      </section>
+        </section>
+      </main>
 
-      <footer class="foot">
-        <div class="foot-in">
-          <p class="priv"><strong>Your camera stays yours.</strong> Every frame is processed in browser memory with WebAssembly and WebGL2. Nothing is uploaded.</p>
-          <p>Desktop editions in Python and PyTorch, with ModernGL and the full <code>kuleshov-group/mdlm-owt</code> model, are at <a href="https://github.com/matchcase/mirror">github.com/matchcase/mirror</a>.</p>
-          <p class="links"><a href="https://coldboot.org">coldboot.org</a><a href="https://toys.coldboot.org">toys.coldboot.org</a></p>
-        </div>
+      <footer class="colophon">
+        <p>Camera processing stays on your device.</p>
+        <nav aria-label="Elsewhere">
+          <a href="https://coldboot.org">coldboot.org</a>
+          <a href="https://toys.coldboot.org">toys.coldboot.org</a>
+          <a href="https://github.com/matchcase/mirror">Source <i class="arrow out" aria-hidden="true">↗</i></a>
+        </nav>
       </footer>
-    </main>
+    </div>
 
-    <script src="gallery.js" defer></script>
+    <script type="module" src="gallery.js"></script>
   </body>
 </html>

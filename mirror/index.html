@@ -2,15 +2,18 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-    <meta name="description" content="MIRROR: Real-time Three.js and MediaPipe 3D holographic Pepper's Ghost interactive webcam installation.">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="description" content="Mirror. An interactive holographic portrait that follows your expression and changes as it encounters other faces.">
+    <meta property="og:title" content="Mirror">
+    <meta property="og:description" content="An interactive holographic portrait by Sarthak Shah.">
+    <meta property="og:image" content="https://art.coldboot.org/img/mirror-still.webp">
+    <meta property="og:url" content="https://art.coldboot.org/mirror/">
     <meta name="theme-color" content="#000000">
-    <title>MIRROR | art.coldboot.org</title>
+    <title>Mirror · art.coldboot.org</title>
+    <link rel="canonical" href="https://art.coldboot.org/mirror/">
     <link rel="icon" type="image/png" href="../favicon.png">
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="../aero.css">
+    <link rel="preload" as="font" type="font/woff2" href="../gazer/vendor/inter-latin-wght-normal.woff2" crossorigin>
+    <link rel="stylesheet" href="../catalogue.css">
     <link rel="stylesheet" href="../room.css">
     <style>
       /* Pepper's Ghost: anything that is not hologram must be exactly #000 */
@@ -18,83 +21,86 @@
       #gl { position: fixed; inset: 0; width: 100%; height: 100%; display: block; background: #000000; cursor: grab; }
       #gl:active { cursor: grabbing; }
 
-      .chrome { transition: opacity .35s ease, visibility 0s; }
-      body.pure-black .chrome { opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .35s ease, visibility 0s .35s; }
+      .chrome { transition: opacity .16s ease-out, visibility 0s; }
+      body.pure-black .chrome { opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .16s ease-out, visibility 0s .16s; }
       body.pure-black .chrome * { pointer-events: none; }
-      body.pure-black #gl { cursor: none; }
+      body.pure-black, body.pure-black #gl { cursor: none; background: #000000; }
 
-      #hud { --sheen: 74px; right: 14px; top: 78px; width: 268px; padding: 14px 16px 16px; gap: 12px; }
+      #hud { right: var(--edge); top: calc(var(--edge) + var(--control) + 22px); width: 268px; padding: 10px 16px 14px; gap: 14px; }
       #cam-preview { object-fit: cover; transform: scaleX(-1); }
 
-      @media (max-width: 759.98px) {
-        .topbar .cluster:first-child { grid-template-columns: 1fr 1fr; }
-        .topbar .cluster:last-child { bottom: 126px; grid-template-columns: repeat(3, 1fr); }
-        .topbar .pick { grid-column: 1 / -1; }
-        #hud { top: 122px; right: 10px; width: 226px; }
-        #hud .help { display: none; }
-      }
-      @media (max-height: 560px) { #hud .help, #hud .feed { display: none; } }
+      @media (max-width: 759.98px) { #hud { width: 232px; padding: 6px 12px 12px; } }
+      @media (max-height: 620px) { #hud .help { display: none; } }
+      @media (max-height: 520px) { #hud .feed { display: none; } }
     </style>
   </head>
-  <body class="dark">
+  <body>
     <canvas id="gl"></canvas>
     <video id="webcam" playsinline muted autoplay></video>
 
     <div class="topbar chrome">
-      <div class="cluster acrylic">
-        <a class="gel home" href="../"><i aria-hidden="true"></i>art.coldboot.org</a>
-        <button id="btn-cam" class="gel primary" type="button">Enable Webcam</button>
-        <button id="btn-capture" class="gel" type="button" title="Capture current face into gallery memory and dissolve [Space]">Dissolve / Morph</button>
-        <button id="btn-ply" class="gel" type="button" title="Export colored 3D bust as .ply [S]">Export .PLY</button>
+      <div class="cluster">
+        <a class="btn home" href="../"><i class="arrow back" aria-hidden="true">←</i><span>Gallery</span></a>
+        <span class="room">Mirror</span>
       </div>
-      <div class="cluster acrylic">
-        <span class="pick">
-          <select id="mode-select" class="gel" aria-label="Projection mode">
-            <option value="orbit3d">Orbit 3D</option>
-            <option value="pyramid4">4-Side Pyramid</option>
-            <option value="peppers_single">Single 45° Ghost</option>
-          </select>
-        </span>
-        <button id="btn-invert" class="gel lamp" type="button" title="Invert pyramid orientation (screen below or above)">Invert</button>
-        <button id="btn-hud" class="gel lamp" type="button" title="Toggle Operator HUD [Tab]">HUD</button>
-        <button id="btn-clean" class="gel" type="button" title="Hide every control for a clean Pepper's Ghost projection [H]">Clean Glass</button>
+      <div class="cluster panel">
+        <select id="mode-select" class="btn" aria-label="Projection mode">
+          <option value="orbit3d">Orbit 3D</option>
+          <option value="pyramid4">Four-sided</option>
+          <option value="peppers_single">Single pane</option>
+        </select>
+        <details class="menu" id="controls-menu">
+          <summary class="btn">Controls</summary>
+          <div class="sheet panel">
+            <button id="btn-capture" class="btn" type="button" data-key="Space" title="Remember the current face and dissolve into another">Dissolve / Morph</button>
+            <button id="btn-automorph" class="btn active" type="button">Auto-Morph: ON</button>
+            <hr>
+            <button id="btn-invert" class="btn" type="button" title="Turn the pyramid projection over, for a screen above the acrylic">Invert pyramid</button>
+            <button id="btn-clean" class="btn" type="button" data-key="H" title="Hide every control for projection">Clean Glass</button>
+            <hr>
+            <button id="btn-ply" class="btn" type="button" data-key="S" title="Save the current portrait as a colored mesh">Export .ply</button>
+            <button id="btn-hud" class="btn" type="button" data-key="Tab">Operator HUD</button>
+          </div>
+        </details>
       </div>
     </div>
 
-    <div id="hud" class="console acrylic chrome">
+    <div id="hud" class="console panel chrome">
       <dl>
         <div><dt>Renderer</dt><dd>Three.js · WebGL2</dd></div>
-        <div><dt>Verts / Tris</dt><dd id="hud-splats">-</dd></div>
+        <div><dt>Vertices / triangles</dt><dd id="hud-splats">-</dd></div>
         <div><dt>Frames per second</dt><dd id="hud-fps">-</dd></div>
         <div><dt>Tracking</dt><dd id="hud-track">Synthetic Gallery</dd></div>
-        <div><dt>Memory slots</dt><dd id="hud-mem">3</dd></div>
+        <div><dt>Portraits held</dt><dd id="hud-mem">3</dd></div>
         <div><dt>Transition</dt><dd id="hud-diff">IDLE</dd></div>
       </dl>
       <div id="hud-video-wrap" class="feed">
         <canvas id="cam-preview" width="224" height="168"></canvas>
         <canvas id="cam-overlay" width="224" height="168"></canvas>
       </div>
-      <p class="help">Drag to orbit, scroll to zoom.<br><kbd>Space</kbd> morph <kbd>S</kbd> export <kbd>H</kbd> clean glass</p>
+      <p class="help">Drag to orbit, scroll to zoom.<br><kbd>Space</kbd> morph &nbsp; <kbd>S</kbd> export &nbsp; <kbd>H</kbd> clean glass</p>
     </div>
 
     <div class="controls chrome">
-      <div class="readout led acrylic" id="status" role="status">Loading the portrait gallery…</div>
-      <div class="cluster acrylic">
-        <button id="btn-automorph" class="gel lamp active" type="button">Auto-Morph: ON</button>
-        <button id="btn-fs" class="gel" type="button">Fullscreen</button>
+      <div class="status" id="status" role="status">Loading the portrait gallery…</div>
+      <div class="cluster panel">
+        <button id="btn-cam" class="btn primary" type="button">Enable Webcam</button>
+        <button id="btn-fs" class="btn" type="button">Fullscreen</button>
       </div>
     </div>
 
-    <div class="placard chrome" id="welcome">
-      <h1>MIRROR</h1>
-      <p>A floating 3D holographic portrait. Turn on your webcam and it follows your head and expression, then sweeps apart in light and morphs into portraits remembered from earlier visitors.</p>
-      <p class="fine">Face tracking runs entirely in this browser. No frame leaves your device.</p>
+    <section class="placard chrome" id="welcome" aria-labelledby="welcome-title">
+      <span class="no">01</span>
+      <h1 id="welcome-title">Mirror</h1>
+      <p>A portrait follows your expression and changes as it encounters other faces.</p>
+      <p class="fine">Camera processing stays on this device.</p>
       <div class="row">
-        <button id="welcome-cam" class="gel primary" type="button">Enable Webcam</button>
-        <button id="welcome-demo" class="gel" type="button">Continue Without Camera</button>
+        <button id="welcome-cam" class="btn" type="button">Use camera</button>
+        <button id="welcome-demo" class="btn" type="button">Explore without camera</button>
       </div>
-    </div>
+    </section>
 
     <script type="module" src="mirror.js"></script>
+    <script type="module" src="../room.js"></script>
   </body>
 </html>

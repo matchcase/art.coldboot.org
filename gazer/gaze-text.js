@@ -407,38 +407,14 @@ class GazeTextApp {
     this.fitText();
   }
 
-  // Deep-water Aero backdrop with aurora arcs, painted once per resize
+  // Calm midnight ink, painted once per resize
   paintBackdrop() {
-    const W = this.width, H = this.height;
     const bd = this.backdrop = this.backdrop || document.createElement('canvas');
-    bd.width = Math.max(2, Math.round(W));
-    bd.height = Math.max(2, Math.round(H));
+    bd.width = Math.max(2, Math.round(this.width));
+    bd.height = Math.max(2, Math.round(this.height));
     const c = bd.getContext('2d');
-    const base = c.createLinearGradient(0, 0, 0, H);
-    base.addColorStop(0, '#020c24');
-    base.addColorStop(0.6, '#041c48');
-    base.addColorStop(1, '#083a7c');
-    c.fillStyle = base;
-    c.fillRect(0, 0, W, H);
-    c.globalCompositeOperation = 'lighter';
-    const M = Math.max(W, H);
-    const arcs = [
-      [W * 0.10, H * 1.10 + M * 0.62, M * 1.02, '46,150,255', 0.17],
-      [W * 0.70, H * 1.12 + M * 1.40, M * 1.58, '60,205,255', 0.15],
-      [W * 1.12, H * 1.02 + M * 0.62, M * 0.86, '255,122,41', 0.13],
-    ];
-    for (const [x, y, r, rgb, a] of arcs) {
-      const g = c.createRadialGradient(x, y, r * 0.72, x, y, r);
-      g.addColorStop(0, `rgba(${rgb},0)`);
-      g.addColorStop(0.80, `rgba(${rgb},${a * 0.22})`);
-      g.addColorStop(0.985, `rgba(${rgb},${a})`);
-      g.addColorStop(1, `rgba(${rgb},0)`);
-      c.fillStyle = g;
-      c.beginPath();
-      c.arc(x, y, r, 0, Math.PI * 2);
-      c.fill();
-    }
-    c.globalCompositeOperation = 'source-over';
+    c.fillStyle = '#090C11';
+    c.fillRect(0, 0, bd.width, bd.height);
   }
 
   // Vertical band left free for prose by the glass bars and open HUD
@@ -871,7 +847,7 @@ class GazeTextApp {
     const W = this.width, H = this.height;
 
     if (this.backdrop) ctx.drawImage(this.backdrop, 0, 0, W, H);
-    else { ctx.fillStyle = '#04183c'; ctx.fillRect(0, 0, W, H); }
+    else { ctx.fillStyle = '#090C11'; ctx.fillRect(0, 0, W, H); }
 
     // 1. Soft additive radial gaze halos beneath text
     const haloR = Math.max(116, 0.17 * Math.min(W, H));
@@ -882,8 +858,8 @@ class GazeTextApp {
       const [r, g, b] = VIEWER_HALO_COLORS[i % VIEWER_HALO_COLORS.length];
       const gx = v.x * W, gy = v.y * H;
       const grad = ctx.createRadialGradient(gx, gy, 0, gx, gy, haloR);
-      grad.addColorStop(0, `rgba(${r},${g},${b},0.26)`);
-      grad.addColorStop(0.55, `rgba(${r},${g},${b},0.08)`);
+      grad.addColorStop(0, `rgba(${r},${g},${b},0.10)`);
+      grad.addColorStop(0.55, `rgba(${r},${g},${b},0.03)`);
       grad.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.fillStyle = grad;
       ctx.beginPath();
@@ -892,7 +868,7 @@ class GazeTextApp {
     }
     ctx.restore();
 
-    // 2. Render every word with attention heat, amber-gold glow, golden underline, & mask shimmer
+    // 2. Render every word with attention heat, warm halo, hairline underline, & mask shimmer
     ctx.font = `400 ${this.fontPx}px Newsreader, Georgia, serif`;
     ctx.textBaseline = 'top';
 
@@ -904,9 +880,9 @@ class GazeTextApp {
 
       if (tl.masked) {
         const wave = 0.5 + 0.5 * Math.sin(nowSec * 9.0 + tl.idx * 0.73);
-        const cr = Math.round(44 + 34 * wave + 35 * inst);
-        const cg = Math.round(112 + 52 * wave + 35 * inst);
-        const cb = Math.round(176 + 60 * wave + 19 * inst);
+        const cr = Math.round(50 + 26 * wave + 30 * inst);
+        const cg = Math.round(58 + 30 * wave + 30 * inst);
+        const cb = Math.round(70 + 34 * wave + 30 * inst);
         let txt = tl.text;
         if (((Math.floor(nowSec * 11) + tl.idx * 3) % 7) === 0) {
           const g = MASK_GLYPHS[(tl.idx + Math.floor(nowSec * 8)) % MASK_GLYPHS.length];
@@ -917,52 +893,41 @@ class GazeTextApp {
         ctx.fillText(txt, tl.x, tl.y + jy);
       } else {
         const heat = Math.max(0, Math.min(1, att * 0.9 + inst * 0.55 + (isAnchor ? 0.28 : 0)));
-        if (heat > 0.30) {
-          const ga = Math.min(0.11, (heat - 0.30) * 0.16);
-          ctx.fillStyle = `rgba(255, 198, 92, ${ga.toFixed(3)})`;
-          ctx.fillRect(tl.x - 2, tl.y - 1, tl.w + 4, tl.h + 4);
-        }
+        // Resting #929EAE warms toward #FFD27A; a newly written word arrives as #81DDF4
+        const warm = heat * heat * (3 - 2 * heat);
+        const br = 146 + 109 * warm;
+        const bg = 158 + 52 * warm;
+        const bb = 174 - 52 * warm;
 
-        const br = 158 + 97 * heat;
-        const bg = 190 + 34 * heat - 14 * heat * heat;
-        const bb = 226 - 60 * heat - 62 * heat * heat;
-
-        const r = Math.round(Math.max(0, Math.min(255, br * (1 - flash) + 165 * flash)));
-        const g = Math.round(Math.max(0, Math.min(255, bg * (1 - flash) + 245 * flash)));
-        const b = Math.round(Math.max(0, Math.min(255, bb * (1 - flash) + 255 * flash)));
+        const r = Math.round(br * (1 - flash) + 129 * flash);
+        const g = Math.round(bg * (1 - flash) + 221 * flash);
+        const b = Math.round(bb * (1 - flash) + 244 * flash);
 
         ctx.fillStyle = `rgb(${r},${g},${b})`;
         if (heat > 0.5) {
-          ctx.shadowColor = `rgba(255, 150, 40, ${((heat - 0.5) * 1.5).toFixed(3)})`;
+          ctx.shadowColor = `rgba(255, 210, 122, ${((heat - 0.5) * 0.6).toFixed(3)})`;
           ctx.shadowBlur = this.fontPx * 0.5;
         }
         ctx.fillText(tl.text, tl.x, tl.y);
         ctx.shadowBlur = 0;
 
         if (att > 0.42) {
-          const ua = Math.min(0.68, (att - 0.42) * 1.05);
-          ctx.fillStyle = `rgba(255, 206, 112, ${ua.toFixed(3)})`;
-          ctx.fillRect(tl.x, tl.y + tl.h + 2, tl.w, 1.8);
+          const ua = Math.min(0.85, (att - 0.42) * 1.6);
+          ctx.fillStyle = `rgba(255, 210, 122, ${ua.toFixed(3)})`;
+          ctx.fillRect(tl.x, tl.y + tl.h + 2, tl.w, 1);
         }
       }
     }
 
-    // 3. Aero glass timeline tube showing dwell / diffusion cycle progress
+    // 3. Hairline rule showing dwell / diffusion cycle progress
     const progress = this.phase === 'diffusing'
       ? this.engine.stepIdx / Math.max(1, this.engine.totalSteps)
       : Math.min(1, this.phaseTimer / this.dwellSeconds);
-    const tube = (w, top, mid, low) => {
-      if (w < 6) return;
-      const g = ctx.createLinearGradient(0, H - 15, 0, H - 9);
-      g.addColorStop(0, top); g.addColorStop(0.5, mid); g.addColorStop(1, low);
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.roundRect(22, H - 15, w, 6, 3);
-      ctx.fill();
-    };
-    tube(W - 44, 'rgba(0,8,30,0.75)', 'rgba(8,40,92,0.7)', 'rgba(130,200,255,0.4)');
-    if (this.phase === 'diffusing') tube((W - 44) * progress, '#e6fbff', '#2ea8ff', '#8fe6ff');
-    else tube((W - 44) * progress, '#ffe3bd', '#ff6a1f', '#ffc861');
+    const inset = W < 760 ? 12 : 20;
+    ctx.fillStyle = 'rgba(255,255,255,0.12)';
+    ctx.fillRect(inset, H - 12, W - 2 * inset, 1);
+    ctx.fillStyle = this.phase === 'diffusing' ? '#81DDF4' : '#FFD27A';
+    ctx.fillRect(inset, H - 12, (W - 2 * inset) * progress, 1);
 
     // 4. 9-Point Eye Calibration Overlay or Studio HUD update
     if (this.scan) this.drawCalibration();
@@ -979,7 +944,7 @@ class GazeTextApp {
         ctx.save();
         ctx.translate(v.x * W, v.y * H);
         ctx.strokeStyle = ctx.fillStyle = color;
-        ctx.shadowColor = '#020c24';
+        ctx.shadowColor = '#090C11';
         ctx.shadowBlur = 6;
         ctx.lineWidth = 1.8;
         if (v.blinking) ctx.setLineDash([4, 4]);
@@ -1056,24 +1021,22 @@ class GazeTextApp {
     const ctx = this.ctx, scan = this.scan;
     const [tx, ty] = scan.check ? [0.5, 0.5] : scan.grid[scan.rows.length];
     ctx.save();
-    ctx.fillStyle = 'rgba(2, 13, 38, 0.84)';
+    ctx.fillStyle = 'rgba(9, 12, 17, 0.90)';
     ctx.fillRect(0, 0, this.width, this.height);
     ctx.translate(tx * this.width, ty * this.height);
     ctx.textAlign = 'center';
     ctx.font = '500 12px "JetBrains Mono", monospace';
-    ctx.fillStyle = '#ffdf99';
+    ctx.fillStyle = '#FFD27A';
     ctx.fillText(scan.check ? 'CHECK' : `${scan.rows.length + 1} / 9`, 0, ty > 0.6 ? -47 : 35);
-    ctx.shadowColor = '#ffb449';
-    ctx.shadowBlur = 14;
     ctx.beginPath();
     ctx.arc(0, 0, 5, 0, 2 * Math.PI);
     ctx.fill();
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = 'rgba(130, 200, 255, 0.35)';
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.15)';
     ctx.beginPath();
     ctx.arc(0, 0, 24, 0, 2 * Math.PI);
     ctx.stroke();
-    ctx.strokeStyle = '#ffc268';
+    ctx.strokeStyle = '#FFD27A';
     ctx.beginPath();
     const fraction = Math.min(1, scan.elapsed / (scan.check ? 1500 : 800));
     ctx.arc(0, 0, 24, -Math.PI / 2, (2 * fraction - 0.5) * Math.PI);
@@ -1086,20 +1049,20 @@ class GazeTextApp {
     const { w, h } = this.previewSize();
     const moveLeft = this.scan && !this.scan.check && GRID[this.scan.rows.length][0] > 0.5;
     const px = moveLeft ? 16 : this.width - w - 16;
-    const py = this.height - h - 96;
+    const py = Math.min(this.height - h - 96, this.band[1] - h - 22); // clear of the lower rail
     ctx.save();
     ctx.translate(px, py);
     ctx.beginPath();
-    ctx.roundRect(-2, -2, w + 4, h + 30, 14);
-    ctx.fillStyle = 'rgba(4, 18, 46, 0.86)';
+    ctx.roundRect(-4, -4, w + 8, h + 32, 6);
+    ctx.fillStyle = '#12161C';
     ctx.fill();
-    ctx.strokeStyle = 'rgba(160, 218, 255, 0.45)';
-    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.15)';
+    ctx.lineWidth = 1;
     ctx.stroke();
 
     ctx.save();
     ctx.beginPath();
-    ctx.roundRect(0, 0, w, h, [12, 12, 0, 0]);
+    ctx.roundRect(0, 0, w, h, 3);
     ctx.clip();
     ctx.save();
     ctx.translate(w, 0);
@@ -1112,7 +1075,7 @@ class GazeTextApp {
     const readers = this.camViewers;
     const label = !readers.length ? 'Finding eyes…' : this.scan && readers.length > 1 ?
       'One reader only' : readers[0].blinking ? 'Blink · held' : `Eyes locked · ${readers.length}`;
-    ctx.fillStyle = readers.length ? '#8ee5ff' : '#ffd278';
+    ctx.fillStyle = readers.length ? '#E8EBF0' : '#FFD27A';
     ctx.font = '500 11.5px "JetBrains Mono", monospace';
     ctx.fillText(label, 10, h + 8, w - 20);
     ctx.restore();

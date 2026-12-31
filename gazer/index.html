@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="description" content="Gazer. The words you linger on remain while the rest of the page rewrites itself around them.">
+    <meta property="og:title" content="Gazer">
+    <meta property="og:description" content="A page that changes around the words you linger on, by Sarthak Shah.">
+    <meta property="og:url" content="https://art.coldboot.org/gazer/">
+    <meta name="theme-color" content="#090c11">
+    <title>Gazer · art.coldboot.org</title>
+    <link rel="canonical" href="https://art.coldboot.org/gazer/">
+    <link rel="icon" type="image/png" href="../favicon.png">
+    <link rel="preload" as="font" type="font/woff2" href="vendor/inter-latin-wght-normal.woff2" crossorigin>
+    <link rel="preload" as="font" type="font/woff2" href="vendor/newsreader-latin-wght-normal.woff2" crossorigin>
+    <link rel="stylesheet" href="../catalogue.css">
+    <link rel="stylesheet" href="../room.css">
+    <style>
+      /* gaze-text.js draws the progress rule 12px above the lower edge, and
+         measures .topbar .cluster, .controls and #hud to place the prose. */
+      :root { --base: 26px; }
+      html, body { background: var(--midnight); }
+      #canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: crosshair; touch-action: none; }
+
+      #hud {
+        left: var(--edge);
+        right: var(--edge);
+        bottom: calc(var(--base) + var(--control) + 22px + env(safe-area-inset-bottom));
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 10px 28px;
+        padding: 14px 14px 14px 18px;
+        align-items: center;
+      }
+      #hud dl { grid-template-columns: repeat(6, auto); justify-content: space-between; gap: 18px; }
+      #hud dl div { display: grid; gap: 4px; padding: 0; border: 0; }
+      #hud dd { font-size: 14px; text-align: left; }
+      #hud .anchors { padding-top: 10px; border-top: 1px solid var(--room-rule); font: 400 15px/1.4 var(--sans); color: var(--gold); min-height: 1.4em; overflow-wrap: anywhere; }
+      #hud .foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 24px; }
+      #engine-note { font: 400 12px/1.6 var(--sans); color: var(--room-muted); }
+      #hud .feed { width: 156px; grid-column: 2; grid-row: 1 / 4; }
+
+      /* With the readout open along the lower edge, the label moves up */
+      @media (min-width: 760px) {
+        body:has(#hud.open) .placard { bottom: auto; top: calc(var(--edge) + var(--control) + 22px); }
+      }
+      @media (max-width: 759.98px) {
+        :root { --base: 24px; }
+        #hud { bottom: calc(var(--base) + var(--control) + 68px + env(safe-area-inset-bottom)); padding: 12px; column-gap: 14px; }
+        #hud dl { grid-template-columns: repeat(3, auto); gap: 8px 12px; }
+        #hud dt { font-size: 11px; }
+        #hud dd { font-size: 12px; }
+        #hud .anchors { font-size: 14px; }
+        #hud .feed { width: 92px; }
+        #hud .help { display: none; }
+        #hud .foot { grid-column: 1 / -1; }
+        #hud .feed { grid-row: 1 / 3; }
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="canvas"></canvas>
+    <video id="webcam" playsinline muted autoplay></video>
+
+    <div class="topbar">
+      <div class="cluster">
+        <a class="btn home" href="../"><i class="arrow back" aria-hidden="true">←</i><span>Gallery</span></a>
+        <span class="room">Gazer</span>
+      </div>
+      <div class="cluster panel">
+        <button id="btn-calib" class="btn" type="button" title="Nine-point eye calibration [C]">Calibrate</button>
+        <details class="menu" id="controls-menu">
+          <summary class="btn">Controls</summary>
+          <div class="sheet panel">
+            <button id="btn-mouse" class="btn active" type="button" data-key="G" title="Let the mouse or a finger stand in for the eyes">Mouse Gaze: ON</button>
+            <button id="btn-diffuse" class="btn" type="button" data-key="Space" title="Rewrite the passage now">Re-Diffuse</button>
+            <div class="pair">
+              <button id="btn-bias-down" class="btn" type="button" data-key="-" title="Give attention less weight">Bias −</button>
+              <button id="btn-bias-up" class="btn" type="button" data-key="+" title="Give attention more weight">Bias +</button>
+            </div>
+            <hr>
+            <button id="btn-clear-calib" class="btn" type="button" data-key="Shift R" title="Forget the saved eye calibration" hidden>Clear calibration</button>
+            <button id="btn-hud" class="btn" type="button" data-key="Tab">Studio HUD</button>
+            <button id="btn-reset" class="btn" type="button" data-key="R" title="Return to the opening passage">Reset</button>
+          </div>
+        </details>
+      </div>
+    </div>
+
+    <section id="hud" class="console panel" aria-label="Studio HUD">
+      <dl>
+        <div><dt>Pass</dt><dd id="hud-pass">1</dd></div>
+        <div><dt>Phase</dt><dd id="hud-phase">DWELL</dd></div>
+        <div><dt>Viewers</dt><dd id="hud-viewers">0</dd></div>
+        <div><dt>Gaze bias</dt><dd id="hud-bias">+1.6</dd></div>
+        <div><dt>Calibration</dt><dd id="hud-calib">DEFAULT</dd></div>
+        <div><dt>Frames per second</dt><dd id="hud-fps">-</dd></div>
+      </dl>
+      <p class="anchors" id="hud-anchors">Scanning for anchors</p>
+      <div class="foot">
+        <p class="help"><kbd>Space</kbd> rewrite &nbsp; <kbd>C</kbd> calibrate &nbsp; <kbd>G</kbd> mouse gaze &nbsp; <kbd>+</kbd><kbd>-</kbd> bias &nbsp; <kbd>R</kbd> reset &nbsp; <kbd>Tab</kbd> hide</p>
+        <p id="engine-note">Browser masked-diffusion field. Full MDLM-OWT DiT on GitHub.</p>
+      </div>
+      <div class="feed"><canvas id="hud-feed" width="296" height="222"></canvas></div>
+    </section>
+
+    <div class="controls">
+      <div class="status" id="status" role="status">Rest on a word to keep it.</div>
+      <div class="cluster panel">
+        <button id="btn-cam" class="btn primary" type="button">Enable Webcam Eyes</button>
+        <button id="btn-fs" class="btn" type="button">Fullscreen</button>
+      </div>
+    </div>
+
+    <section class="placard" id="welcome" aria-labelledby="welcome-title">
+      <span class="no">02</span>
+      <h1 id="welcome-title">Gazer</h1>
+      <p>Rest your eyes on a word to keep it. Watch the passage change around what you read.</p>
+      <p class="fine">Use a camera, or explore with a pointer. Camera processing stays on this device.</p>
+      <div class="row">
+        <button id="welcome-cam" class="btn" type="button">Use camera</button>
+        <button id="welcome-mouse" class="btn" type="button">Use mouse or touch</button>
+      </div>
+    </section>
+
+    <script type="module" src="gaze-text.js"></script>
+    <script type="module" src="../room.js"></script>
+  </body>
+</html>
