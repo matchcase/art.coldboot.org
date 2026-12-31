@@ -3,166 +3,95 @@
   <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-    <meta name="description" content="MIRROR: Real-time WebGL2 Anisotropic 3D Gaussian Splatting Pepper's Ghost interactive webcam installation.">
+    <meta name="description" content="MIRROR: Real-time Three.js and MediaPipe 3D holographic Pepper's Ghost interactive webcam installation.">
+    <meta name="theme-color" content="#000000">
     <title>MIRROR | art.coldboot.org</title>
     <link rel="icon" type="image/png" href="../favicon.png">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="../aero.css">
+    <link rel="stylesheet" href="../room.css">
     <style>
-      :root {
-        --bg: #000000;
-        --panel: rgba(10, 14, 22, 0.84);
-        --border: rgba(126, 203, 255, 0.22);
-        --text: #eef3fb;
-        --muted: #93a3bc;
-        --accent: #7ecbff;
+      /* Pepper's Ghost: anything that is not hologram must be exactly #000 */
+      html, body { background: #000000; touch-action: none; }
+      #gl { position: fixed; inset: 0; width: 100%; height: 100%; display: block; background: #000000; cursor: grab; }
+      #gl:active { cursor: grabbing; }
+
+      .chrome { transition: opacity .35s ease, visibility 0s; }
+      body.pure-black .chrome { opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .35s ease, visibility 0s .35s; }
+      body.pure-black .chrome * { pointer-events: none; }
+      body.pure-black #gl { cursor: none; }
+
+      #hud { --sheen: 74px; right: 14px; top: 78px; width: 268px; padding: 14px 16px 16px; gap: 12px; }
+      #cam-preview { object-fit: cover; transform: scaleX(-1); }
+
+      @media (max-width: 759.98px) {
+        .topbar .cluster:first-child { grid-template-columns: 1fr 1fr; }
+        .topbar .cluster:last-child { bottom: 126px; grid-template-columns: repeat(3, 1fr); }
+        .topbar .pick { grid-column: 1 / -1; }
+        #hud { top: 122px; right: 10px; width: 226px; }
+        #hud .help { display: none; }
       }
-      * { box-sizing: border-box; margin: 0; padding: 0; }
-      html, body {
-        width: 100%; height: 100%; overflow: hidden;
-        background: var(--bg); color: var(--text);
-        font-family: Inter, sans-serif;
-        touch-action: none;
-      }
-      #gl {
-        position: fixed; inset: 0; width: 100%; height: 100%; display: block;
-      }
-      .topbar {
-        position: fixed; top: 12px; left: 12px; right: 12px; z-index: 20;
-        display: flex; align-items: center; justify-content: space-between;
-        gap: 10px; flex-wrap: wrap; pointer-events: none;
-        transition: opacity 0.25s;
-      }
-      body.pure-black .topbar, body.pure-black .controls { opacity: 0; pointer-events: none; }
-      .pill-group {
-        display: flex; align-items: center; gap: 8px; flex-wrap: wrap; pointer-events: auto;
-      }
-      .chip, button, select {
-        font-family: inherit; font-size: 13px; color: var(--text);
-        background: var(--panel); border: 1px solid var(--border);
-        border-radius: 8px; padding: 7px 11px;
-        backdrop-filter: blur(10px); text-decoration: none;
-        cursor: pointer; transition: border-color 0.15s, background-color 0.15s;
-      }
-      button:hover, select:hover, a.chip:hover {
-        border-color: rgba(126, 203, 255, 0.65);
-        background: rgba(20, 29, 44, 0.92);
-      }
-      button.primary {
-        background: var(--accent); color: #05080f; border-color: var(--accent); font-weight: 600;
-      }
-      button.primary:hover { background: #a8dcff; }
-      button.active {
-        border-color: var(--accent); color: var(--accent);
-      }
-      .controls {
-        position: fixed; left: 12px; right: 12px; bottom: 12px; z-index: 20;
-        display: flex; align-items: center; justify-content: space-between;
-        gap: 10px; flex-wrap: wrap; pointer-events: none;
-        transition: opacity 0.25s;
-      }
-      .status-text {
-        font-family: 'JetBrains Mono', monospace; font-size: 11.5px; color: var(--muted);
-        background: var(--panel); border: 1px solid rgba(255,255,255,0.1);
-        border-radius: 8px; padding: 6px 10px; backdrop-filter: blur(8px);
-        pointer-events: auto;
-      }
-      #hud {
-        position: fixed; right: 12px; top: 58px; z-index: 25;
-        width: 248px; padding: 12px;
-        background: rgba(7, 10, 17, 0.88);
-        border: 1px solid var(--border); border-radius: 10px;
-        font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #c7d9f2;
-        display: none; flex-direction: column; gap: 8px;
-        backdrop-filter: blur(10px);
-      }
-      #hud.open { display: flex; }
-      #hud-video-wrap {
-        position: relative; width: 100%; aspect-ratio: 4/3;
-        background: #06080d; border-radius: 6px; overflow: hidden;
-        border: 1px solid rgba(126,203,255,0.28);
-      }
-      #cam-preview {
-        width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); display: block;
-      }
-      #cam-overlay {
-        position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none;
-      }
-      .hud-row { display: flex; justify-content: space-between; gap: 8px; }
-      .hud-row span:first-child { color: var(--muted); }
-      .hint-toast {
-        position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%);
-        z-index: 30; max-width: 440px; width: calc(100% - 32px);
-        background: rgba(8, 12, 20, 0.92); border: 1px solid var(--border);
-        border-radius: 12px; padding: 20px; text-align: center;
-        backdrop-filter: blur(12px);
-      }
-      .hint-toast h1 { font-size: 1.15rem; margin-bottom: 8px; color: var(--accent); }
-      .hint-toast p { font-size: 0.88rem; color: #c4d0e4; margin-bottom: 14px; line-height: 1.5; }
-      .hint-actions { display: flex; justify-content: center; gap: 10px; flex-wrap: wrap; }
-      video#webcam { display: none; }
-      @media (max-width: 640px) {
-        .chip, button, select { font-size: 12px; padding: 6px 9px; }
-        #hud { width: 200px; }
-      }
+      @media (max-height: 560px) { #hud .help, #hud .feed { display: none; } }
     </style>
   </head>
-  <body>
+  <body class="dark">
     <canvas id="gl"></canvas>
     <video id="webcam" playsinline muted autoplay></video>
 
-    <div class="topbar">
-      <div class="pill-group">
-        <a class="chip" href="../">← art.coldboot.org</a>
-        <button id="btn-cam" class="primary" type="button">Enable Webcam</button>
-        <button id="btn-capture" type="button" title="Capture current face into gallery memory & dissolve">Dissolve / Morph</button>
-        <button id="btn-ply" type="button" title="Export live 3D Gaussian splats as .ply [S]">Export .PLY</button>
+    <div class="topbar chrome">
+      <div class="cluster acrylic">
+        <a class="gel home" href="../"><i aria-hidden="true"></i>art.coldboot.org</a>
+        <button id="btn-cam" class="gel primary" type="button">Enable Webcam</button>
+        <button id="btn-capture" class="gel" type="button" title="Capture current face into gallery memory and dissolve [Space]">Dissolve / Morph</button>
+        <button id="btn-ply" class="gel" type="button" title="Export colored 3D bust as .ply [S]">Export .PLY</button>
       </div>
-      <div class="pill-group">
-        <select id="mode-select" aria-label="Projection mode">
-          <option value="orbit3d">Mode: Orbit 3D</option>
-          <option value="pyramid4">Mode: 4-Side Pyramid</option>
-          <option value="peppers_single">Mode: Single 45° Ghost</option>
-        </select>
-        <button id="btn-invert" type="button" title="Invert pyramid orientation (screen below vs above)">Invert Pyramid</button>
-        <button id="btn-hud" type="button" title="Toggle Operator HUD [Tab]">HUD</button>
-        <button id="btn-clean" type="button" title="Hide UI for clean Pepper's Ghost glass projection [H]">Clean Glass</button>
+      <div class="cluster acrylic">
+        <span class="pick">
+          <select id="mode-select" class="gel" aria-label="Projection mode">
+            <option value="orbit3d">Orbit 3D</option>
+            <option value="pyramid4">4-Side Pyramid</option>
+            <option value="peppers_single">Single 45° Ghost</option>
+          </select>
+        </span>
+        <button id="btn-invert" class="gel lamp" type="button" title="Invert pyramid orientation (screen below or above)">Invert</button>
+        <button id="btn-hud" class="gel lamp" type="button" title="Toggle Operator HUD [Tab]">HUD</button>
+        <button id="btn-clean" class="gel" type="button" title="Hide every control for a clean Pepper's Ghost projection [H]">Clean Glass</button>
       </div>
     </div>
 
-    <div id="hud">
-      <div class="hud-row"><span>RENDERER</span><span>WebGL2 EWA-3DGS</span></div>
-      <div class="hud-row"><span>GAUSSIANS</span><span id="hud-splats">-</span></div>
-      <div class="hud-row"><span>FPS</span><span id="hud-fps">-</span></div>
-      <div class="hud-row"><span>TRACKING</span><span id="hud-track">Synthetic Gallery</span></div>
-      <div class="hud-row"><span>MEMORY SLOTS</span><span id="hud-mem">3</span></div>
-      <div class="hud-row"><span>DIFFUSION</span><span id="hud-diff">IDLE</span></div>
-      <div id="hud-video-wrap">
+    <div id="hud" class="console acrylic chrome">
+      <dl>
+        <div><dt>Renderer</dt><dd>Three.js · WebGL2</dd></div>
+        <div><dt>Verts / Tris</dt><dd id="hud-splats">-</dd></div>
+        <div><dt>Frames per second</dt><dd id="hud-fps">-</dd></div>
+        <div><dt>Tracking</dt><dd id="hud-track">Synthetic Gallery</dd></div>
+        <div><dt>Memory slots</dt><dd id="hud-mem">3</dd></div>
+        <div><dt>Transition</dt><dd id="hud-diff">IDLE</dd></div>
+      </dl>
+      <div id="hud-video-wrap" class="feed">
         <canvas id="cam-preview" width="224" height="168"></canvas>
         <canvas id="cam-overlay" width="224" height="168"></canvas>
       </div>
-      <div style="color:#7e8fa8;line-height:1.4">
-        Drag: Orbit · Wheel: Zoom · [Space]: Morph · [S]: Export PLY · [Tab]: HUD · [H]: Clean Glass
+      <p class="help">Drag to orbit, scroll to zoom.<br><kbd>Space</kbd> morph <kbd>S</kbd> export <kbd>H</kbd> clean glass</p>
+    </div>
+
+    <div class="controls chrome">
+      <div class="readout led acrylic" id="status" role="status">Loading the portrait gallery…</div>
+      <div class="cluster acrylic">
+        <button id="btn-automorph" class="gel lamp active" type="button">Auto-Morph: ON</button>
+        <button id="btn-fs" class="gel" type="button">Fullscreen</button>
       </div>
     </div>
 
-    <div class="controls">
-      <div class="status-text" id="status">Initializing WebGL2 EWA 3D Gaussian Splatting…</div>
-      <div class="pill-group">
-        <button id="btn-automorph" class="active" type="button">Auto-Morph: ON</button>
-        <button id="btn-fs" type="button">Fullscreen</button>
-      </div>
-    </div>
-
-    <div class="hint-toast" id="welcome">
-      <h1>MIRROR: Holographic 3D Gaussian Splatting</h1>
-      <p>
-        Grant webcam access to puppeteer a floating 3D Gaussian bust with MediaPipe 468-landmark face tracking and live gallery-memory diffusion. Video stays 100% on your device.
-      </p>
-      <div class="hint-actions">
-        <button id="welcome-cam" class="primary" type="button">Enable Webcam</button>
-        <button id="welcome-demo" type="button">Continue Without Camera</button>
+    <div class="placard chrome" id="welcome">
+      <h1>MIRROR</h1>
+      <p>A floating 3D holographic portrait. Turn on your webcam and it follows your head and expression, then sweeps apart in light and morphs into portraits remembered from earlier visitors.</p>
+      <p class="fine">Face tracking runs entirely in this browser. No frame leaves your device.</p>
+      <div class="row">
+        <button id="welcome-cam" class="gel primary" type="button">Enable Webcam</button>
+        <button id="welcome-demo" class="gel" type="button">Continue Without Camera</button>
       </div>
     </div>
 

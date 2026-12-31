@@ -1,13 +1,4 @@
-/**
- * GAZE-TEXT: Multi-Viewer Webcam Eye-Tracked Masked Text Diffusion Installation
- * Faithful browser port of github.com/matchcase/mirror (src/gaze_text/{eye_tracker,canvas,app}.py).
- * Uses MediaPipe FaceLandmarker (Iris landmarks 468/473 + Eye-Look blendshapes + 3D Head Pose)
- * with 4-corner ridge-regressed affine calibration and blink-freezing, 100% client-side.
- */
-
-const MP_VISION_CDN = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.18';
-const MP_WASM_CDN = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.18/wasm';
-const FACE_MODEL_URL = '../assets/models/face_landmarker.task';
+import { EyeTracker, GRID, createLandmarker, medianSample } from './gaze-tracker.js';
 
 const VIEWER_HALO_COLORS = [
   [255, 196, 108], // Warm amber-gold
@@ -17,13 +8,6 @@ const VIEWER_HALO_COLORS = [
 ];
 
 const MASK_GLYPHS = ['·', '░', '▒', '∘', '∶', '⋯'];
-
-const CALIBRATION_CORNERS = [
-  [0.10, 0.14],
-  [0.90, 0.14],
-  [0.90, 0.86],
-  [0.10, 0.86],
-];
 
 // ---------------------------------------------------------------------------
 // 1. Semantic Corpus & Client-Side Gaze-Biased Masked Diffusion Engine
@@ -148,7 +132,6 @@ class GazeMaskedDiffusionEngine {
         if (BASINS[name].keywords.includes(clean)) {
           scores[name] += w * 3.0;
         } else {
-          // Mild lexical proximity match across clauses
           for (const cl of BASINS[name].clauses) {
             if (cl.includes(' ' + clean + ' ') || cl.startsWith(clean + ' ')) {
               scores[name] += w * 0.65;
@@ -158,7 +141,6 @@ class GazeMaskedDiffusionEngine {
         }
       }
     }
-    // Softmax with temperature controlled by biasStrength
     const temp = Math.max(0.35, 1.35 - 0.28 * biasStrength);
     let maxS = -Infinity;
     for (const n of BASIN_NAMES) maxS = Math.max(maxS, scores[n]);
@@ -185,8 +167,6 @@ class GazeMaskedDiffusionEngine {
     const S = this.words.length;
     const probs = this.scoreBasins(keptMask, gazeWeights, biasStrength);
 
-    // Build fresh target tokens conditioned on the gaze-biased basin distribution,
-    // leaving anchored tokens completely untouched!
     const targets = [...this.words];
     let i = 0;
     while (i < S) {
@@ -195,7 +175,6 @@ class GazeMaskedDiffusionEngine {
       while (j < S && !keptMask[j]) j++;
       const spanLen = j - i;
 
-      // Sample coherent clauses biased strongly toward what the reader gazed at
       const fill = [];
       while (fill.length < spanLen) {
         const bName = this.sampleBasin(probs);
@@ -217,12 +196,10 @@ class GazeMaskedDiffusionEngine {
       i = j;
     }
 
-    // Confidence-ordered reverse diffusion schedule: slots adjacent to gold anchors crystallize first!
     const maskedIndices = [];
     for (let idx = 0; idx < S; idx++) {
       this.masked[idx] = !keptMask[idx];
       if (!keptMask[idx]) {
-        // Compute distance to nearest kept anchor
         let minDist = 99;
         for (let d = 1; d <= 12; d++) {
           if ((idx - d >= 0 && keptMask[idx - d]) || (idx + d < S && keptMask[idx + d])) {
@@ -239,7 +216,6 @@ class GazeMaskedDiffusionEngine {
     }
     maskedIndices.sort((a, b) => a.priority - b.priority);
 
-    // Partition into `totalSteps` parallel unmasking waves (cosine MDLM schedule)
     this.plan = Array.from({ length: this.totalSteps }, () => []);
     const totalM = maskedIndices.length;
     for (let k = 0; k < totalM; k++) {
@@ -259,7 +235,6 @@ class GazeMaskedDiffusionEngine {
       this.masked[item.idx] = false;
       born.push(item.idx);
     }
-    // Shimmer ghost words on remaining masked positions
     if (this.stepIdx % 3 === 0) {
       for (let i = 0; i < this.words.length; i++) {
         if (this.masked[i] && Math.random() < 0.25) {
@@ -277,91 +252,7 @@ class GazeMaskedDiffusionEngine {
 }
 
 // ---------------------------------------------------------------------------
-// 2. Ridge-Regressed 4-Corner Affine Gaze Calibration (exact port of eye_tracker.py)
-// ---------------------------------------------------------------------------
-function solveLinear5x5(A, b) {
-  const n = 5;
-  const M = A.map((row, i) => [...row, b[i]]);
-  for (let col = 0; col < n; col++) {
-    let pivot = col;
-    for (let r = col + 1; r < n; r++) {
-      if (Math.abs(M[r][col]) > Math.abs(M[pivot][col])) pivot = r;
-    }
-    [M[col], M[pivot]] = [M[pivot], M[col]];
-    const diag = M[col][col] || 1e-9;
-    for (let c = col; c <= n; c++) M[col][c] /= diag;
-    for (let r = 0; r < n; r++) {
-      if (r === col) continue;
-      const f = M[r][col];
-      for (let c = col; c <= n; c++) M[r][c] -= f * M[col][c];
-    }
-  }
-  return M.map(row => row[n]);
-}
-
-class GazeCalibration {
-  constructor() {
-    this.priorX = [-0.82, 0.0, 0.55, 0.0, 0.50];
-    this.priorY = [0.0, -0.95, 0.0, 0.52, 0.56];
-    this.weightsX = [...this.priorX];
-    this.weightsY = [...this.priorY];
-    this.calibrated = false;
-    this.load();
-  }
-
-  predict(raw) {
-    const f = [raw[0], raw[1], raw[2], raw[3], 1.0];
-    let sx = 0, sy = 0;
-    for (let i = 0; i < 5; i++) { sx += this.weightsX[i] * f[i]; sy += this.weightsY[i] * f[i]; }
-    return [Math.max(0.02, Math.min(0.98, sx)), Math.max(0.02, Math.min(0.98, sy))];
-  }
-
-  fit(rawSamples, targetXY) {
-    if (rawSamples.length < 4) return false;
-    const reg = [0.08, 0.08, 0.12, 0.12, 1e-4];
-    const A = Array.from({ length: 5 }, () => new Array(5).fill(0));
-    const bx = new Array(5).fill(0);
-    const by = new Array(5).fill(0);
-
-    for (let i = 0; i < 5; i++) {
-      A[i][i] = reg[i];
-      bx[i] = reg[i] * this.priorX[i];
-      by[i] = reg[i] * this.priorY[i];
-    }
-    for (let k = 0; k < rawSamples.length; k++) {
-      const f = [rawSamples[k][0], rawSamples[k][1], rawSamples[k][2], rawSamples[k][3], 1.0];
-      const [tx, ty] = targetXY[k];
-      for (let i = 0; i < 5; i++) {
-        bx[i] += f[i] * tx;
-        by[i] += f[i] * ty;
-        for (let j = 0; j < 5; j++) A[i][j] += f[i] * f[j];
-      }
-    }
-    this.weightsX = solveLinear5x5(A, bx);
-    this.weightsY = solveLinear5x5(A, by);
-    this.calibrated = true;
-    try {
-      localStorage.setItem('gaze_text_calib_v1', JSON.stringify({ wx: this.weightsX, wy: this.weightsY }));
-    } catch (_) {}
-    return true;
-  }
-
-  load() {
-    try {
-      const raw = localStorage.getItem('gaze_text_calib_v1');
-      if (!raw) return;
-      const d = JSON.parse(raw);
-      if (Array.isArray(d.wx) && d.wx.length === 5 && Array.isArray(d.wy) && d.wy.length === 5) {
-        this.weightsX = d.wx;
-        this.weightsY = d.wy;
-        this.calibrated = true;
-      }
-    } catch (_) {}
-  }
-}
-
-// ---------------------------------------------------------------------------
-// 3. Gaze Attention Field (exact port of canvas.py)
+// 2. Gaze Attention Field
 // ---------------------------------------------------------------------------
 class GazeAttentionField {
   constructor(seqLen) {
@@ -443,7 +334,7 @@ class GazeAttentionField {
 }
 
 // ---------------------------------------------------------------------------
-// 4. Main Interactive GAZE-TEXT Installation Controller
+// 3. Main Interactive GAZE-TEXT Installation Controller
 // ---------------------------------------------------------------------------
 class GazeTextApp {
   constructor() {
@@ -460,22 +351,16 @@ class GazeTextApp {
 
     this.engine = new GazeMaskedDiffusionEngine(150);
     this.field = new GazeAttentionField(this.engine.words.length);
-    this.calibration = new GazeCalibration();
-
+    this.tracker = new EyeTracker();
     this.landmarker = null;
     this.camReady = false;
-    this.lastVideoTime = -1;
     this.camViewers = [];
-    this.smoothed = new Map();
+    this.lastInference = -1;
+    this.lastVideoTime = -1;
+    this.scan = null;
+    this.previewUntil = 0;
 
-    // Calibration state
-    this.calibStep = -1;
-    this.calibHold = 0;
-    this.calibRaw = [];
-    this.calibTargets = [];
-
-    // Diffusion loop state
-    this.phase = 'dwell'; // 'dwell' | 'diffusing'
+    this.phase = 'dwell';
     this.phaseTimer = 0;
     this.dwellSeconds = 6.5;
     this.stepAccum = 0;
@@ -486,17 +371,26 @@ class GazeTextApp {
     this.fps = 60;
     this.lastFrame = performance.now();
 
-    // Ambient synthetic readers when neither webcam nor pointer has moved yet
     this.demoTargets = [[0.32, 0.36], [0.68, 0.64]];
     this.demoPos = [[0.32, 0.36], [0.68, 0.64]];
     this.demoNext = [0, 0];
   }
 
   init() {
+    this.bindUI();
+    if (this.showHud) {
+      document.getElementById('btn-hud').classList.add('active');
+      document.getElementById('hud').classList.add('open');
+    }
     this.resize();
     window.addEventListener('resize', () => this.resize());
-    this.bindUI();
-    if (this.showHud) document.getElementById('btn-hud').classList.add('active');
+    const toolbar = document.querySelector('.topbar');
+    if (toolbar) new ResizeObserver(() => this.resize()).observe(toolbar);
+    document.fonts?.ready.then(() => this.fitText());
+    document.fonts?.load('400 28px Newsreader').then(() => this.fitText(), () => {});
+    window.addEventListener('pagehide', () => this.stopWebcam('Camera off.'));
+    this.statusEl.setAttribute('role', 'status');
+    if (this.cameraHint()) this.statusEl.textContent = this.cameraHint();
     this.loop(performance.now());
   }
 
@@ -507,7 +401,70 @@ class GazeTextApp {
     this.canvas.width = Math.max(2, Math.floor(this.width * dpr));
     this.canvas.height = Math.max(2, Math.floor(this.height * dpr));
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    this.computeLayout();
+    this.barBottom = Math.max(54, ...Array.from(document.querySelectorAll('.topbar .cluster, #btn-cam, #btn-fs'),
+      el => el.getBoundingClientRect().bottom).filter(y => y < this.height * 0.4));
+    this.paintBackdrop();
+    this.fitText();
+  }
+
+  // Deep-water Aero backdrop with aurora arcs, painted once per resize
+  paintBackdrop() {
+    const W = this.width, H = this.height;
+    const bd = this.backdrop = this.backdrop || document.createElement('canvas');
+    bd.width = Math.max(2, Math.round(W));
+    bd.height = Math.max(2, Math.round(H));
+    const c = bd.getContext('2d');
+    const base = c.createLinearGradient(0, 0, 0, H);
+    base.addColorStop(0, '#020c24');
+    base.addColorStop(0.6, '#041c48');
+    base.addColorStop(1, '#083a7c');
+    c.fillStyle = base;
+    c.fillRect(0, 0, W, H);
+    c.globalCompositeOperation = 'lighter';
+    const M = Math.max(W, H);
+    const arcs = [
+      [W * 0.10, H * 1.10 + M * 0.62, M * 1.02, '46,150,255', 0.17],
+      [W * 0.70, H * 1.12 + M * 1.40, M * 1.58, '60,205,255', 0.15],
+      [W * 1.12, H * 1.02 + M * 0.62, M * 0.86, '255,122,41', 0.13],
+    ];
+    for (const [x, y, r, rgb, a] of arcs) {
+      const g = c.createRadialGradient(x, y, r * 0.72, x, y, r);
+      g.addColorStop(0, `rgba(${rgb},0)`);
+      g.addColorStop(0.80, `rgba(${rgb},${a * 0.22})`);
+      g.addColorStop(0.985, `rgba(${rgb},${a})`);
+      g.addColorStop(1, `rgba(${rgb},0)`);
+      c.fillStyle = g;
+      c.beginPath();
+      c.arc(x, y, r, 0, Math.PI * 2);
+      c.fill();
+    }
+    c.globalCompositeOperation = 'source-over';
+  }
+
+  // Vertical band left free for prose by the glass bars and open HUD
+  textBand() {
+    const box = sel => document.querySelector(sel)?.getBoundingClientRect();
+    const top = (box('.topbar .cluster')?.bottom || 60) + 20;
+    let bottom = (box('.controls')?.top || this.height - 60) - 16;
+    const tools = box('.topbar .cluster:last-child');
+    if (tools && tools.top > this.height * 0.5) bottom = Math.min(bottom, tools.top - 16);
+    if (this.showHud) {
+      const hud = box('#hud');
+      if (hud && hud.height) bottom = Math.min(bottom, hud.top - 16);
+    }
+    return [Math.round(top), Math.round(bottom)];
+  }
+
+  fitText() {
+    this.band = this.textBand();
+    let px = 54;
+    for (; px > 15; px--) {
+      this.fontPx = px;
+      this.computeLayout();
+      const last = this.layouts[this.layouts.length - 1];
+      const spare = Math.round(px * 1.46) * 0.6;
+      if (this.layouts.length === this.engine.words.length && last && last.y + px + spare <= this.band[1]) break;
+    }
   }
 
   bindUI() {
@@ -527,6 +484,13 @@ class GazeTextApp {
       else document.exitFullscreen?.();
     });
 
+    this.clearButton = document.getElementById('btn-clear-calib');
+    if (this.clearButton) {
+      this.clearButton.hidden = !this.tracker.calibration.calibrated;
+      this.clearButton.addEventListener('click', () => this.clearCalibration());
+    }
+
+    this.canvas.addEventListener('click', event => this.onCanvasClick(event));
     const onPtr = (clientX, clientY) => {
       this.mousePos = [
         Math.max(0.02, Math.min(0.98, clientX / Math.max(1, this.width))),
@@ -538,7 +502,11 @@ class GazeTextApp {
     this.canvas.addEventListener('pointerdown', e => onPtr(e.clientX, e.clientY));
 
     window.addEventListener('keydown', e => {
-      if (e.key === 'Tab') { e.preventDefault(); this.toggleHud(); }
+      if (e.key === 'Escape' && this.scan) {
+        this.scan = null;
+        this.statusEl.textContent = 'Calibration closed.';
+      } else if (e.shiftKey && e.key.toLowerCase() === 'r') this.clearCalibration();
+      else if (e.key === 'Tab') { e.preventDefault(); this.toggleHud(); }
       else if (e.key === ' ') { e.preventDefault(); this.triggerDiffusion(); }
       else if (e.key === 'c' || e.key === 'C') { this.startCalibration(); }
       else if (e.key === 'g' || e.key === 'G') { this.toggleMouse(); }
@@ -550,14 +518,14 @@ class GazeTextApp {
 
   toggleHud() {
     this.showHud = !this.showHud;
+    this.previewUntil = 0;
     document.getElementById('btn-hud').classList.toggle('active', this.showHud);
+    document.getElementById('hud').classList.toggle('open', this.showHud);
+    this.fitText();
   }
 
   toggleMouse() {
-    this.useMouse = !this.useMouse;
-    const btn = document.getElementById('btn-mouse');
-    btn.classList.toggle('active', this.useMouse);
-    btn.textContent = `Mouse Gaze: ${this.useMouse ? 'ON' : 'OFF'}`;
+    this.setMouse(!this.useMouse);
   }
 
   adjustBias(delta) {
@@ -566,30 +534,87 @@ class GazeTextApp {
   }
 
   resetAll() {
+    this.scan = null;
     this.engine.reset();
     this.field = new GazeAttentionField(this.engine.words.length);
     this.phase = 'dwell';
     this.phaseTimer = 0;
     this.passNum = 1;
-    this.computeLayout();
+    this.fitText();
     this.statusEl.textContent = 'Canvas reset: gaze at words to anchor them in gold.';
   }
 
   startCalibration() {
     if (!this.camReady) {
-      this.statusEl.textContent = 'Enable Webcam Eye Tracking first to run 4-corner eye calibration.';
+      this.statusEl.textContent = this.cameraHint() || 'Enable the webcam first, then press C to calibrate.';
       return;
     }
-    this.calibStep = 0;
-    this.calibHold = 0;
-    this.calibRaw = [];
-    this.calibTargets = [];
-    this.statusEl.textContent = 'Calibration started: look steadily at each glowing amber ring.';
+    const top = Math.min(0.35, (this.barBottom + 36) / this.height);
+    const bottom = Math.max(0.65, 1 - 110 / this.height);
+    const grid = GRID.map(([x, y]) => [x, Math.min(bottom, Math.max(top, y))]);
+    this.scan = { grid, rows: [], samples: [], elapsed: 0 };
+    this.statusEl.textContent = 'Look at each ring for 0.8 s or click it while looking. Esc cancels.';
+  }
+
+  clearCalibration() {
+    this.scan = null;
+    this.tracker.calibration.clear();
+    if (this.clearButton) this.clearButton.hidden = true;
+    this.statusEl.textContent = 'Saved eye calibration cleared. Press C to start a new scan.';
+  }
+
+  cameraHint() {
+    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+      return 'Webcam access requires HTTPS or localhost and a supported browser. Mouse and touch are available.';
+    }
+    return '';
+  }
+
+  setMouse(enabled) {
+    this.useMouse = enabled;
+    const btn = document.getElementById('btn-mouse');
+    btn.classList.toggle('active', enabled);
+    btn.textContent = `Mouse Gaze: ${enabled ? 'ON' : 'OFF'}`;
+  }
+
+  stopWebcam(message) {
+    this.camReady = false;
+    this.scan = null;
+    this.camViewers = [];
+    this.tracker.tracks = [];
+    if (this.frameId != null) this.video.cancelVideoFrameCallback?.(this.frameId);
+    this.video.srcObject?.getTracks().forEach(track => track.stop());
+    this.video.srcObject = null;
+    this.closeLandmarker();
+    this.setMouse(true);
+    const btn = document.getElementById('btn-cam');
+    btn.textContent = 'Enable Webcam Eyes';
+    btn.classList.remove('active');
+    btn.classList.add('primary');
+    const feed = document.getElementById('hud-feed');
+    if (feed) feed.getContext('2d').clearRect(0, 0, feed.width, feed.height);
+    this.fitText();
+    this.statusEl.textContent = message;
+  }
+
+  closeLandmarker() {
+    try { this.landmarker?.close(); }
+    catch (error) { console.warn('Could not release the face detector.', error); }
+    this.landmarker = null;
+  }
+
+  async loadDelegate(delegate) {
+    this.delegate = delegate;
+    this.landmarker = await createLandmarker(delegate);
   }
 
   async enableWebcam() {
-    if (this.camReady) return;
-    this.statusEl.textContent = 'Starting webcam & loading MediaPipe multi-viewer iris tracker…';
+    if (this.starting || this.recovering) return;
+    if (this.camReady) return this.stopWebcam('Camera off. Mouse and touch are active.');
+    const hint = this.cameraHint();
+    if (hint) return this.stopWebcam(hint);
+    this.starting = true;
+    this.statusEl.textContent = 'Starting webcam and loading the iris tracker…';
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'user' },
@@ -597,137 +622,149 @@ class GazeTextApp {
       });
       this.video.srcObject = stream;
       await this.video.play();
-
-      const vision = await import(MP_VISION_CDN);
-      const fileset = await vision.FilesetResolver.forVisionTasks(MP_WASM_CDN);
-      this.landmarker = await vision.FaceLandmarker.createFromOptions(fileset, {
-        baseOptions: { modelAssetPath: FACE_MODEL_URL, delegate: 'GPU' },
-        runningMode: 'VIDEO',
-        numFaces: 4,
-        outputFaceBlendshapes: true,
-        outputFacialTransformationMatrixes: true,
-      });
+      const gl = document.createElement('canvas').getContext('webgl2', { failIfMajorPerformanceCaveat: true });
+      if (gl) {
+        const debug = gl.getExtension('WEBGL_debug_renderer_info');
+        const renderer = debug ? gl.getParameter(debug.UNMASKED_RENDERER_WEBGL) : '';
+        gl.getExtension('WEBGL_lose_context')?.loseContext();
+        if (!/swiftshader|llvmpipe|softpipe|software rasterizer/i.test(renderer)) {
+          try { await this.loadDelegate('GPU'); }
+          catch (error) { console.warn('GPU initialization failed. Retrying on CPU.', error); }
+        }
+      }
+      if (!this.landmarker) await this.loadDelegate('CPU');
+      const [track] = stream.getVideoTracks();
+      if (track.readyState === 'ended') throw new Error('Camera disconnected');
+      track.onended = () => this.stopWebcam('Camera disconnected. Mouse and touch are active.');
       this.camReady = true;
-      this.useMouse = false;
-      document.getElementById('btn-mouse').classList.remove('active');
-      document.getElementById('btn-mouse').textContent = 'Mouse Gaze: OFF';
-      const camBtn = document.getElementById('btn-cam');
-      camBtn.textContent = 'Webcam Eyes Active';
-      camBtn.classList.remove('primary');
-      camBtn.classList.add('active');
-      this.statusEl.textContent = this.calibration.calibrated
-        ? 'Multi-viewer webcam iris tracking active (calibrated). Press [C] to recalibrate.'
-        : 'Multi-viewer webcam iris tracking active. Press [C] for quick 4-corner calibration!';
-    } catch (err) {
-      console.error(err);
-      this.statusEl.textContent = `Camera unavailable (${err.message || err}); using mouse/touch gaze.`;
+      this.setMouse(false);
+      const btn = document.getElementById('btn-cam');
+      btn.textContent = 'Stop Webcam';
+      btn.classList.remove('primary');
+      btn.classList.add('active');
+      this.previewUntil = performance.now() + 6000;
+      this.fitText();
+      this.statusEl.textContent = this.tracker.calibration.calibrated
+        ? 'Calibration loaded. Click words to refine, C to recalibrate, Shift+R to clear.'
+        : 'Press C for a 9-point calibration. Tab toggles the Studio HUD.';
+      this.scheduleFrame();
+    } catch (error) {
+      this.stopWebcam(`Camera unavailable (${error.message}). Using mouse and touch.`);
+    } finally {
+      this.starting = false;
     }
   }
 
-  updateWebcamEyes(nowMs, dt) {
-    if (!this.camReady || !this.landmarker || this.video.readyState < 2) return;
-    if (this.video.currentTime === this.lastVideoTime) return;
-    this.lastVideoTime = this.video.currentTime;
-
-    const res = this.landmarker.detectForVideo(this.video, nowMs);
-    const viewers = [];
-    if (res.faceLandmarks && res.faceLandmarks.length) {
-      const order = res.faceLandmarks.map((_, i) => i).sort((a, b) => res.faceLandmarks[a][1].x - res.faceLandmarks[b][1].x);
-      for (let slot = 0; slot < order.length; slot++) {
-        const fi = order[slot];
-        const lms = res.faceLandmarks[fi];
-        let minX = 1, minY = 1, maxX = 0, maxY = 0;
-        for (let i = 0; i < Math.min(468, lms.length); i++) {
-          if (lms[i].x < minX) minX = lms[i].x;
-          if (lms[i].y < minY) minY = lms[i].y;
-          if (lms[i].x > maxX) maxX = lms[i].x;
-          if (lms[i].y > maxY) maxY = lms[i].y;
-        }
-
-        // Euler angles from facial transformation matrix (port of _euler_from_fmat)
-        let pitch = 0, yaw = 0;
-        if (res.facialTransformationMatrixes && res.facialTransformationMatrixes[fi]) {
-          const m = res.facialTransformationMatrixes[fi].data;
-          const sy = Math.hypot(m[0], m[1]);
-          if (sy > 1e-5) {
-            pitch = Math.atan2(m[6], m[10]);
-            yaw = Math.atan2(-m[2], sy);
-          } else {
-            pitch = Math.atan2(-m[9], m[5]);
-            yaw = Math.atan2(-m[2], sy);
-          }
-        }
-
-        const bs = {};
-        if (res.faceBlendshapes && res.faceBlendshapes[fi]) {
-          for (const c of res.faceBlendshapes[fi].categories) bs[c.categoryName] = c.score;
-        }
-        const blinking = (bs.eyeBlinkLeft || 0) > 0.55 && (bs.eyeBlinkRight || 0) > 0.55;
-
-        const bsDx = 0.5 * (
-          ((bs.eyeLookOutRight || 0) - (bs.eyeLookInRight || 0)) +
-          ((bs.eyeLookInLeft || 0) - (bs.eyeLookOutLeft || 0))
-        );
-        const bsDy = 0.5 * (
-          ((bs.eyeLookDownLeft || 0) - (bs.eyeLookUpLeft || 0)) +
-          ((bs.eyeLookDownRight || 0) - (bs.eyeLookUpRight || 0))
-        );
-
-        let irisDx = 0, irisDy = 0;
-        if (lms.length >= 478) {
-          const lw = Math.abs(lms[133].x - lms[33].x) + 1e-5;
-          const lh = Math.abs(lms[145].y - lms[159].y) + 1e-5;
-          const lrx = ((lms[468].x - 0.5 * (lms[33].x + lms[133].x)) / lw) * 2.0;
-          const lry = ((lms[468].y - 0.5 * (lms[159].y + lms[145].y)) / lh) * 2.0;
-
-          const rw = Math.abs(lms[263].x - lms[362].x) + 1e-5;
-          const rh = Math.abs(lms[374].y - lms[386].y) + 1e-5;
-          const rrx = ((lms[473].x - 0.5 * (lms[362].x + lms[263].x)) / rw) * 2.0;
-          const rry = ((lms[473].y - 0.5 * (lms[386].y + lms[374].y)) / rh) * 2.0;
-
-          irisDx = -0.5 * (lrx + rrx);
-          irisDy = 0.5 * (lry + rry);
-        }
-
-        const eyeDx = Math.max(-1.2, Math.min(1.2, 0.65 * bsDx + 0.35 * irisDx));
-        const eyeDy = Math.max(-1.2, Math.min(1.2, 0.65 * bsDy + 0.35 * irisDy));
-        const raw = [yaw, pitch, eyeDx, eyeDy];
-        let [sx, sy] = this.calibration.predict(raw);
-
-        if (this.smoothed.has(slot)) {
-          const [px, py] = this.smoothed.get(slot);
-          if (blinking) {
-            sx = px; sy = py;
-          } else {
-            const speed = Math.hypot(sx - px, sy - py);
-            const alpha = Math.max(0.14, Math.min(0.62, 0.14 + speed * 1.6));
-            sx = (1 - alpha) * px + alpha * sx;
-            sy = (1 - alpha) * py + alpha * sy;
-          }
-        }
-        this.smoothed.set(slot, [sx, sy]);
-        const conf = blinking ? 0.35 : Math.max(0.45, Math.min(1.0, 1.0 - Math.abs(yaw) * 0.6));
-        viewers.push({ id: slot, x: sx, y: sy, confidence: conf, blinking, raw, box: [minX, minY, maxX, maxY] });
-      }
+  scheduleFrame() {
+    if (this.video.requestVideoFrameCallback) {
+      this.frameId = this.video.requestVideoFrameCallback(now => this.updateWebcamEyes(now));
     }
-    this.camViewers = viewers;
+  }
 
-    // 4-corner calibration hold sampling
-    if (this.calibStep >= 0 && viewers.length > 0 && !viewers[0].blinking) {
-      this.calibHold += dt;
-      if (this.calibHold > 0.35) {
-        this.calibRaw.push([...viewers[0].raw]);
-        this.calibTargets.push(CALIBRATION_CORNERS[this.calibStep]);
+  updateWebcamEyes(now) {
+    if (!this.camReady || this.recovering) return;
+    if (this.video.readyState >= 2 && this.video.videoWidth > 0) {
+      const ms = Math.max(this.lastInference + 1, Math.round(now));
+      this.lastInference = ms;
+      let result;
+      try {
+        result = this.landmarker.detectForVideo(this.video, ms);
+      } catch (error) {
+        this.recoverCamera(error);
+        return;
       }
-      if (this.calibHold >= 1.35) {
-        this.calibStep++;
-        this.calibHold = 0;
-        if (this.calibStep >= CALIBRATION_CORNERS.length) {
-          this.calibration.fit(this.calibRaw, this.calibTargets);
-          this.calibStep = -1;
-          this.statusEl.textContent = '4-corner eye calibration saved! Gaze across words to anchor them in gold.';
-        }
+      this.camViewers = this.tracker.update(result, this.video, ms);
+      if (this.scan) this.sampleCalibration(ms);
+    }
+    this.scheduleFrame();
+  }
+
+  async recoverCamera(error) {
+    if (this.delegate === 'CPU') {
+      this.stopWebcam(`Tracking stopped (${error.message}). Mouse and touch are active.`);
+      return;
+    }
+    this.recovering = true;
+    this.camViewers = [];
+    const stream = this.video.srcObject;
+    this.statusEl.textContent = 'Retrying eye tracking on CPU…';
+    try {
+      this.closeLandmarker();
+      const cpu = await createLandmarker('CPU');
+      if (stream !== this.video.srcObject) return cpu.close();
+      this.landmarker = cpu;
+      this.delegate = 'CPU';
+      this.statusEl.textContent = 'CPU tracking active. C calibrates, Tab opens Studio HUD.';
+      this.scheduleFrame();
+    } catch (failure) {
+      this.stopWebcam(`Eye tracker unavailable (${failure.message}). Using mouse and touch.`);
+    } finally {
+      this.recovering = false;
+    }
+  }
+
+  sampleCalibration(ms) {
+    const scan = this.scan;
+    const reader = this.camViewers[0];
+    const delta = ms - scan.last;
+    scan.last = ms;
+    if (!reader || reader.blinking || this.camViewers.length !== 1 || delta > 250) {
+      scan.elapsed = 0;
+      scan.samples = [];
+      return;
+    }
+    scan.elapsed += delta || 0;
+    if (scan.elapsed < 210) return;
+    if (scan.check) {
+      const error = Math.hypot((reader.x - 0.5) * this.width, (reader.y - 0.5) * this.height);
+      scan.samples.push([error]);
+      if (scan.elapsed >= 1500) {
+        const px = Math.round(medianSample(scan.samples)[0]);
+        this.statusEl.textContent = `${scan.check} · Center error ${px}px · Click words to refine · C retry · Shift+R clear`;
+        this.scan = null;
+        this.phaseTimer = 0;
       }
+      return;
+    }
+    scan.samples.push(reader.raw);
+    if (scan.elapsed >= 800 && scan.samples.length >= 3) this.acceptPoint();
+  }
+
+  acceptPoint() {
+    const scan = this.scan;
+    scan.rows.push({ raw: medianSample(scan.samples), target: scan.grid[scan.rows.length] });
+    scan.samples = [];
+    scan.elapsed = 0;
+    if (scan.rows.length < GRID.length) return;
+    const saved = this.tracker.calibration.fit(scan.rows);
+    if (!saved) {
+      this.statusEl.textContent = 'Scan unclear. Keep your head steady and follow all nine rings. Press C to retry.';
+      this.scan = null;
+      return;
+    }
+    scan.check = saved === true ? 'Calibration saved' : 'Session only';
+    if (this.clearButton) this.clearButton.hidden = false;
+    this.statusEl.textContent = 'Look at the center dot to check accuracy.';
+  }
+
+  onCanvasClick(event) {
+    const { clientX: x, clientY: y } = event;
+    const reader = this.camViewers[0];
+    if (!this.camReady || this.camViewers.length !== 1 || reader.blinking ||
+        performance.now() - this.lastInference > 200) return;
+    if (this.scan) {
+      if (this.scan.check) return;
+      const [tx, ty] = this.scan.grid[this.scan.rows.length];
+      if (Math.hypot(tx * this.width - x, ty * this.height - y) < 38 && this.scan.samples.length) {
+        this.acceptPoint();
+      }
+      return;
+    }
+    if (this.phase !== 'dwell') return;
+    const word = this.layouts.find(t => !t.masked && x >= t.x && x <= t.x + t.w &&
+      y >= t.y && y <= t.y + t.h);
+    if (word && this.tracker.calibration.refine(reader.raw, [x / this.width, y / this.height])) {
+      this.statusEl.textContent = `Refined on “${word.text}” · C recalibrate · Shift+R clear`;
     }
   }
 
@@ -736,8 +773,7 @@ class GazeTextApp {
     if (this.useMouse && this.mouseActive) {
       out.push({ id: out.length, x: this.mousePos[0], y: this.mousePos[1], confidence: 0.96, blinking: false, raw: [0, 0, 0, 0] });
     }
-    if (!out.length) {
-      // Gentle simulated 2-reader demo until visitor moves pointer or enables webcam
+    if (!out.length && !this.camReady && !this.starting && !this.mouseActive) {
       const unmasked = this.layouts.filter(tl => !tl.masked && tl.text.length >= 5);
       for (let i = 0; i < 2; i++) {
         if (nowSec >= this.demoNext[i]) {
@@ -761,16 +797,18 @@ class GazeTextApp {
     return out;
   }
 
+  previewSize() {
+    const w = Math.min(220, this.width * 0.34, this.height * 0.32);
+    return { w, h: w * (this.video.videoHeight / this.video.videoWidth || 0.75) };
+  }
+
   computeLayout() {
     const W = this.width, H = this.height;
-    const area = W * H;
     const S = this.engine.words.length;
-    this.fontPx = Math.max(17, Math.min(38, Math.round(Math.sqrt(area / Math.max(S * 7.2, 160)))));
     this.ctx.font = `400 ${this.fontPx}px Newsreader, Georgia, serif`;
 
     const marginX = Math.max(20, Math.round(W * 0.065));
-    const topY = Math.max(66, Math.round(H * 0.105));
-    const bottomLimit = H - 56;
+    const [topY, bottomLimit] = this.band || [66, H - 56];
     const maxX = W - marginX;
     const lineH = Math.round(this.fontPx * 1.46);
     const spaceW = this.ctx.measureText(' ').width;
@@ -782,7 +820,7 @@ class GazeTextApp {
     for (let i = 0; i < S; i++) {
       const masked = this.engine.masked[i];
       const text = masked ? (this.engine.ghosts[i] || '····') : this.engine.words[i];
-      const w = Math.max(22, this.ctx.measureText(text).width);
+      const w = Math.max(this.fontPx * 0.45, this.ctx.measureText(text).width);
       if (cx + w > maxX && cx > marginX + 1) {
         cx = marginX;
         cy += lineH;
@@ -799,6 +837,7 @@ class GazeTextApp {
   }
 
   triggerDiffusion() {
+    if (this.scan) return;
     const { kept, gazeW } = this.field.selectAnchors(0.24, 10);
     this.field.resetForNewPass(kept);
     this.engine.startPass(kept, gazeW, this.gazeBias);
@@ -831,8 +870,8 @@ class GazeTextApp {
     const ctx = this.ctx;
     const W = this.width, H = this.height;
 
-    ctx.fillStyle = '#07090d';
-    ctx.fillRect(0, 0, W, H);
+    if (this.backdrop) ctx.drawImage(this.backdrop, 0, 0, W, H);
+    else { ctx.fillStyle = '#04183c'; ctx.fillRect(0, 0, W, H); }
 
     // 1. Soft additive radial gaze halos beneath text
     const haloR = Math.max(116, 0.17 * Math.min(W, H));
@@ -843,8 +882,8 @@ class GazeTextApp {
       const [r, g, b] = VIEWER_HALO_COLORS[i % VIEWER_HALO_COLORS.length];
       const gx = v.x * W, gy = v.y * H;
       const grad = ctx.createRadialGradient(gx, gy, 0, gx, gy, haloR);
-      grad.addColorStop(0, `rgba(${r},${g},${b},0.20)`);
-      grad.addColorStop(0.55, `rgba(${r},${g},${b},0.06)`);
+      grad.addColorStop(0, `rgba(${r},${g},${b},0.26)`);
+      grad.addColorStop(0.55, `rgba(${r},${g},${b},0.08)`);
       grad.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.fillStyle = grad;
       ctx.beginPath();
@@ -865,9 +904,9 @@ class GazeTextApp {
 
       if (tl.masked) {
         const wave = 0.5 + 0.5 * Math.sin(nowSec * 9.0 + tl.idx * 0.73);
-        const cr = Math.round(32 + 26 * wave + 35 * inst);
-        const cg = Math.round(48 + 34 * wave + 35 * inst);
-        const cb = Math.round(68 + 46 * wave + 45 * inst);
+        const cr = Math.round(44 + 34 * wave + 35 * inst);
+        const cg = Math.round(112 + 52 * wave + 35 * inst);
+        const cb = Math.round(176 + 60 * wave + 19 * inst);
         let txt = tl.text;
         if (((Math.floor(nowSec * 11) + tl.idx * 3) % 7) === 0) {
           const g = MASK_GLYPHS[(tl.idx + Math.floor(nowSec * 8)) % MASK_GLYPHS.length];
@@ -884,16 +923,21 @@ class GazeTextApp {
           ctx.fillRect(tl.x - 2, tl.y - 1, tl.w + 4, tl.h + 4);
         }
 
-        const br = 98 + 157 * heat;
-        const bg = 108 + 122 * heat - 14 * heat * heat;
-        const bb = 126 + 52 * heat - 58 * heat * heat;
+        const br = 158 + 97 * heat;
+        const bg = 190 + 34 * heat - 14 * heat * heat;
+        const bb = 226 - 60 * heat - 62 * heat * heat;
 
         const r = Math.round(Math.max(0, Math.min(255, br * (1 - flash) + 165 * flash)));
         const g = Math.round(Math.max(0, Math.min(255, bg * (1 - flash) + 245 * flash)));
         const b = Math.round(Math.max(0, Math.min(255, bb * (1 - flash) + 255 * flash)));
 
         ctx.fillStyle = `rgb(${r},${g},${b})`;
+        if (heat > 0.5) {
+          ctx.shadowColor = `rgba(255, 150, 40, ${((heat - 0.5) * 1.5).toFixed(3)})`;
+          ctx.shadowBlur = this.fontPx * 0.5;
+        }
         ctx.fillText(tl.text, tl.x, tl.y);
+        ctx.shadowBlur = 0;
 
         if (att > 0.42) {
           const ua = Math.min(0.68, (att - 0.42) * 1.05);
@@ -903,106 +947,191 @@ class GazeTextApp {
       }
     }
 
-    // 3. Subtle bottom timeline hairline showing dwell / diffusion cycle progress
+    // 3. Aero glass timeline tube showing dwell / diffusion cycle progress
     const progress = this.phase === 'diffusing'
       ? this.engine.stepIdx / Math.max(1, this.engine.totalSteps)
       : Math.min(1, this.phaseTimer / this.dwellSeconds);
-    ctx.fillStyle = '#161a22';
-    ctx.fillRect(40, H - 12, W - 80, 2);
-    ctx.fillStyle = this.phase === 'diffusing' ? '#78e1ff' : '#f5c36c';
-    ctx.fillRect(40, H - 12, (W - 80) * progress, 2);
-
-    // 4. Interactive 4-Corner Eye Calibration Overlay ([C])
-    if (this.calibStep >= 0) {
-      const [tx, ty] = CALIBRATION_CORNERS[this.calibStep];
-      const cx = tx * W, cy = ty * H;
-      const frac = Math.min(1, this.calibHold / 1.35);
-      ctx.fillStyle = 'rgba(5, 7, 11, 0.72)';
-      ctx.fillRect(0, 0, W, H);
-
-      ctx.strokeStyle = '#ffd278';
-      ctx.lineWidth = 2.5;
+    const tube = (w, top, mid, low) => {
+      if (w < 6) return;
+      const g = ctx.createLinearGradient(0, H - 15, 0, H - 9);
+      g.addColorStop(0, top); g.addColorStop(0.5, mid); g.addColorStop(1, low);
+      ctx.fillStyle = g;
       ctx.beginPath();
-      ctx.arc(cx, cy, 30 - 12 * frac, 0, Math.PI * 2);
-      ctx.stroke();
-
-      ctx.fillStyle = '#fff0c8';
-      ctx.beginPath();
-      ctx.arc(cx, cy, 5, 0, Math.PI * 2);
+      ctx.roundRect(22, H - 15, w, 6, 3);
       ctx.fill();
+    };
+    tube(W - 44, 'rgba(0,8,30,0.75)', 'rgba(8,40,92,0.7)', 'rgba(130,200,255,0.4)');
+    if (this.phase === 'diffusing') tube((W - 44) * progress, '#e6fbff', '#2ea8ff', '#8fe6ff');
+    else tube((W - 44) * progress, '#ffe3bd', '#ff6a1f', '#ffc861');
 
-      ctx.font = '500 14px "JetBrains Mono", monospace';
-      ctx.fillStyle = '#ebf0f7';
-      ctx.textAlign = 'center';
-      ctx.fillText(`EYE CALIBRATION (${this.calibStep + 1}/4): Look steadily at the glowing ring…`, W * 0.5, H * 0.5);
-      ctx.textAlign = 'left';
+    // 4. 9-Point Eye Calibration Overlay or Studio HUD update
+    if (this.scan) this.drawCalibration();
+    if (this.showHud) {
+      if (nowSec - (this.hudAt || 0) > 0.15) { this.hudAt = nowSec; this.updateHud(viewers); }
+      if (this.camReady && this.video.readyState >= 2) this.drawFeed();
     }
 
-    // 5. Operator Studio HUD ([Tab])
-    if (this.showHud) {
-      const top = this.topAnchoredWords();
-      ctx.fillStyle = 'rgba(8, 12, 18, 0.86)';
-      ctx.fillRect(0, 50, W, 44);
-      ctx.font = '400 12px "JetBrains Mono", monospace';
-      ctx.fillStyle = '#d7f0ff';
-      ctx.fillText(
-        `GAZE-TEXT | PASS #${this.passNum} | PHASE: ${this.phase.toUpperCase()} | VIEWERS: ${viewers.length} | BIAS: +${this.gazeBias.toFixed(1)} | ${this.fps.toFixed(1)} FPS | CALIB: ${this.calibration.calibrated ? 'YES' : 'DEFAULT'}`,
-        16, 57,
-      );
-      ctx.fillStyle = '#f5ce82';
-      ctx.fillText(
-        `ANCHORS: ${top.length ? top.join(', ') : '(scanning…)'}  |  [Tab]HUD [Space]Re-Diffuse [C]Calib [G]Mouse [+/-]Bias [R]Reset`,
-        16, 75,
-      );
-
-      for (let i = 0; i < viewers.length; i++) {
-        const v = viewers[i];
-        const [r, g, b] = VIEWER_HALO_COLORS[i % VIEWER_HALO_COLORS.length];
-        const gx = v.x * W, gy = v.y * H;
-        ctx.strokeStyle = `rgb(${r},${g},${b})`;
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.arc(gx, gy, 15, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.fillStyle = `rgb(${r},${g},${b})`;
-        ctx.fillText(`V${i + 1}`, gx + 18, gy - 6);
-      }
-
-      // Corner webcam feed + tracked face bounding boxes
-      if (this.camReady && this.video.readyState >= 2) {
-        const cw = 184, ch = 138;
-        const px = W - cw - 16, py = H - ch - 52;
+    // 5. Keep the gaze reticle visible for webcam readers even when HUD is closed
+    if (!this.scan || this.scan.check) {
+      viewers.forEach((v, i) => {
+        if (!v.eyes && !this.showHud) return;
+        const color = `rgb(${VIEWER_HALO_COLORS[i % 4].join(',')})`;
         ctx.save();
-        ctx.translate(px + cw, py);
-        ctx.scale(-1, 1);
-        ctx.drawImage(this.video, 0, 0, cw, ch);
-        ctx.restore();
-        ctx.strokeStyle = '#6ed2f5';
-        ctx.lineWidth = 1.5;
-        ctx.strokeRect(px, py, cw, ch);
-        for (const v of this.camViewers) {
-          if (!v.box) continue;
-          const [x0, y0, x1, y1] = v.box;
-          const bx = px + (1 - x1) * cw;
-          const bw = (x1 - x0) * cw;
-          const by = py + y0 * ch;
-          const bh = (y1 - y0) * ch;
-          ctx.strokeStyle = '#f5c774';
-          ctx.strokeRect(bx, by, bw, bh);
+        ctx.translate(v.x * W, v.y * H);
+        ctx.strokeStyle = ctx.fillStyle = color;
+        ctx.shadowColor = '#020c24';
+        ctx.shadowBlur = 6;
+        ctx.lineWidth = 1.8;
+        if (v.blinking) ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        ctx.arc(0, 0, 16, 0, 2 * Math.PI);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(0, 0, 2.5, 0, 2 * Math.PI);
+        ctx.fill();
+        if (this.showHud) {
+          ctx.setLineDash([]);
+          ctx.font = '500 12px "JetBrains Mono", monospace';
+          ctx.fillText(`V${i + 1}`, 20, -6);
         }
+        ctx.restore();
+      });
+    }
+
+    // Floating eye-lock preview during calibration or initial camera acquisition when HUD is closed
+    if (this.camReady && this.video.readyState >= 2 &&
+        (this.scan || (!this.showHud && (!this.camViewers.length || nowSec * 1000 < this.previewUntil)))) {
+      this.drawPreview();
+    }
+  }
+
+  updateHud(viewers) {
+    const set = (id, v) => { const el = document.getElementById(id); if (el && el.textContent !== v) el.textContent = v; };
+    const top = this.topAnchoredWords();
+    const calibState = this.tracker.calibration.calibrated
+      ? (this.camReady ? `9-PT (${this.delegate})` : '9-PT SAVED')
+      : (this.camReady ? `DEFAULT (${this.delegate})` : 'DEFAULT');
+    set('hud-pass', String(this.passNum));
+    set('hud-phase', this.phase.toUpperCase());
+    set('hud-viewers', String(viewers.length));
+    set('hud-bias', `+${this.gazeBias.toFixed(1)}`);
+    set('hud-calib', calibState);
+    set('hud-fps', this.fps.toFixed(1));
+    set('hud-anchors', top.length ? `Anchored: ${top.join(', ')}` : 'Scanning for anchors');
+  }
+
+  drawEyeOverlay(ctx, w, h) {
+    for (const viewer of this.camViewers) {
+      if (!viewer.eyes) continue;
+      ctx.strokeStyle = '#8ee5ff';
+      ctx.lineWidth = 1.5;
+      for (const { outline, iris } of viewer.eyes) {
+        ctx.beginPath();
+        for (const p of outline) ctx.lineTo((1 - p.x) * w, p.y * h);
+        ctx.closePath();
+        ctx.stroke();
+        if (viewer.blinking) continue;
+        ctx.fillStyle = '#ffcc60';
+        ctx.beginPath();
+        ctx.arc((1 - iris.x) * w, iris.y * h, 2.5, 0, Math.PI * 2);
+        ctx.fill();
       }
     }
   }
 
-  loop(now) {
-    const dt = Math.min(0.05, Math.max(0.001, (now - this.lastFrame) / 1000));
-    this.lastFrame = now;
-    this.fps = this.fps * 0.9 + (1 / dt) * 0.1;
+  drawFeed() {
+    const cv = document.getElementById('hud-feed');
+    if (!cv) return;
+    const c = cv.getContext('2d');
+    const cw = cv.width, ch = cv.height;
+    c.save();
+    c.translate(cw, 0);
+    c.scale(-1, 1);
+    c.drawImage(this.video, 0, 0, cw, ch);
+    c.restore();
+    this.drawEyeOverlay(c, cw, ch);
+  }
 
-    this.updateWebcamEyes(now, dt);
+  drawCalibration() {
+    const ctx = this.ctx, scan = this.scan;
+    const [tx, ty] = scan.check ? [0.5, 0.5] : scan.grid[scan.rows.length];
+    ctx.save();
+    ctx.fillStyle = 'rgba(2, 13, 38, 0.84)';
+    ctx.fillRect(0, 0, this.width, this.height);
+    ctx.translate(tx * this.width, ty * this.height);
+    ctx.textAlign = 'center';
+    ctx.font = '500 12px "JetBrains Mono", monospace';
+    ctx.fillStyle = '#ffdf99';
+    ctx.fillText(scan.check ? 'CHECK' : `${scan.rows.length + 1} / 9`, 0, ty > 0.6 ? -47 : 35);
+    ctx.shadowColor = '#ffb449';
+    ctx.shadowBlur = 14;
+    ctx.beginPath();
+    ctx.arc(0, 0, 5, 0, 2 * Math.PI);
+    ctx.fill();
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(130, 200, 255, 0.35)';
+    ctx.beginPath();
+    ctx.arc(0, 0, 24, 0, 2 * Math.PI);
+    ctx.stroke();
+    ctx.strokeStyle = '#ffc268';
+    ctx.beginPath();
+    const fraction = Math.min(1, scan.elapsed / (scan.check ? 1500 : 800));
+    ctx.arc(0, 0, 24, -Math.PI / 2, (2 * fraction - 0.5) * Math.PI);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  drawPreview() {
+    const ctx = this.ctx;
+    const { w, h } = this.previewSize();
+    const moveLeft = this.scan && !this.scan.check && GRID[this.scan.rows.length][0] > 0.5;
+    const px = moveLeft ? 16 : this.width - w - 16;
+    const py = this.height - h - 96;
+    ctx.save();
+    ctx.translate(px, py);
+    ctx.beginPath();
+    ctx.roundRect(-2, -2, w + 4, h + 30, 14);
+    ctx.fillStyle = 'rgba(4, 18, 46, 0.86)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(160, 218, 255, 0.45)';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect(0, 0, w, h, [12, 12, 0, 0]);
+    ctx.clip();
+    ctx.save();
+    ctx.translate(w, 0);
+    ctx.scale(-1, 1);
+    ctx.drawImage(this.video, 0, 0, w, h);
+    ctx.restore();
+    this.drawEyeOverlay(ctx, w, h);
+    ctx.restore();
+
+    const readers = this.camViewers;
+    const label = !readers.length ? 'Finding eyes…' : this.scan && readers.length > 1 ?
+      'One reader only' : readers[0].blinking ? 'Blink · held' : `Eyes locked · ${readers.length}`;
+    ctx.fillStyle = readers.length ? '#8ee5ff' : '#ffd278';
+    ctx.font = '500 11.5px "JetBrains Mono", monospace';
+    ctx.fillText(label, 10, h + 8, w - 20);
+    ctx.restore();
+  }
+
+  loop(now) {
+    const elapsed = (now - this.lastFrame) / 1000;
+    const dt = Math.min(0.05, Math.max(0.001, elapsed));
+    this.lastFrame = now;
+    if (elapsed > 0) this.fps = 1 / (0.9 / this.fps + 0.1 * elapsed);
+
+    if (this.camReady && !this.video.requestVideoFrameCallback && this.video.currentTime !== this.lastVideoTime) {
+      this.lastVideoTime = this.video.currentTime;
+      this.updateWebcamEyes(now);
+    }
+    if (now - this.lastInference > 450) this.camViewers = [];
     const viewers = this.getActiveViewers(now * 0.001);
 
-    if (this.calibStep < 0) {
+    if (!this.scan) {
       if (this.phase === 'dwell') {
         this.phaseTimer += dt;
         this.field.update(dt, this.layouts, viewers, this.width, this.height, true);
@@ -1032,4 +1161,5 @@ class GazeTextApp {
   }
 }
 
-new GazeTextApp().init();
+export const app = new GazeTextApp();
+app.init();
