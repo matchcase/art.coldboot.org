@@ -16,7 +16,10 @@ const post = (type, data = {}) => self.postMessage({ type, ...data });
 
 function progress(event) {
   if (event.status === 'progress' && event.file.endsWith('.onnx') && event.total > 0) {
-    post('progress', { percent: Math.min(100, Math.floor(100 * event.loaded / event.total)) });
+    const frac = Math.min(1, event.loaded / event.total);
+    post('progress', { percent: Math.min(88, Math.round(14 + frac * 74)) });
+  } else if (event.status === 'done' && event.file.endsWith('.onnx')) {
+    post('progress', { percent: 90 });
   }
 }
 
@@ -25,11 +28,14 @@ async function load(backend, dtype) {
     dtype, device: backend, progress_callback: progress,
   });
   device = backend;
+  post('progress', { percent: 100 });
   post('ready', { device: device === 'webgpu' ? 'WebGPU' : 'WASM' });
 }
 
 async function init() {
+  post('progress', { percent: 4 });
   const library = await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3');
+  post('progress', { percent: 8 });
   const { env, AutoTokenizer, AutoModelForMaskedLM } = library;
   env.allowLocalModels = false;
   env.useBrowserCache = 'caches' in self;
@@ -38,6 +44,7 @@ async function init() {
     : 1;
   Model = AutoModelForMaskedLM;
   tokenizer = await AutoTokenizer.from_pretrained(MODEL);
+  post('progress', { percent: 14 });
   vocabulary = tokenizer.model.vocab;
   valid = vocabulary.flatMap((word, id) => /^[a-z]{2,}$/.test(word) ? [id] : []);
 

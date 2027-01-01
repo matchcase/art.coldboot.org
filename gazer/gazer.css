@@ -33,6 +33,9 @@ body { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
 }
 main {
   display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
   overflow: auto;
   scrollbar-width: thin;
   scrollbar-color: var(--room-rule) transparent;
@@ -40,7 +43,7 @@ main {
 }
 #passage {
   position: relative;
-  margin: auto;
+  margin-block: auto 0;
   width: min(700px, 80vw);
   font: 400 clamp(26px, min(2.3vw, 3.7vh), 34px)/1.75 var(--serif);
   color: #686c75;
@@ -49,13 +52,29 @@ main {
   touch-action: none;
   text-wrap: pretty;
 }
+#passage.loading { pointer-events: none; }
 #passage span {
   display: inline-block;
   white-space: nowrap;
   line-height: 1.1;
   color: color-mix(in srgb, #686c75, var(--room-ink) var(--light, 0%));
-  transition: color .28s ease, opacity .4s ease;
+  transition: color .28s ease, opacity .55s ease, transform .55s ease;
 }
+#passage .unrevealed { opacity: 0; transform: translateY(3px); }
+#passage .emerge { opacity: 1; transform: none; }
+#loader {
+  margin-block: 24px auto;
+  width: min(700px, 80vw);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font: 400 12px/1 var(--sans);
+  letter-spacing: .02em;
+  color: var(--room-muted);
+  transition: opacity .6s ease;
+}
+#loader-pct { font-variant-numeric: tabular-nums; color: #b9babf; }
+#loader.done { opacity: 0; pointer-events: none; }
 #passage .mist { color: rgb(243 239 230 / 9%); }
 #passage .settle { animation: settle 1.8s ease-out; }
 @keyframes settle {
@@ -128,5 +147,7 @@ h2 { font: 400 46px/1 var(--serif); margin: 38px 0 16px; }
 }
 @media (prefers-reduced-motion: reduce) {
   #passage span { transition: none; }
+  #passage .unrevealed { transform: none; }
   #passage .settle { animation: none; }
+  #loader { transition: none; }
 }

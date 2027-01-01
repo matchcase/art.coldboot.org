@@ -11,13 +11,19 @@ const calibration = tracker.calibration;
 const words = opening.map(text => {
   const span = document.createElement('span');
   span.textContent = text;
+  span.className = 'unrevealed';
   return span;
 });
 passage.replaceChildren(...words.flatMap((span, i) => i ? [' ', span] : [span]));
+passage.classList.add('loading');
+passage.setAttribute('aria-busy', 'true');
 const heat = words.map(() => 0);
-const readingTime = 14000;
+const readingTime = 10000;
+const loader = $('loader');
+const loaderPct = $('loader-pct');
 let boxes, pointer, elapsed = 0;
-let worker, device, failed, percent, rewrite, serial = 0;
+let worker, device, failed, percent = 0, displayedPercent = 0, revealedCount = 0;
+let interactive = false, rewrite, serial = 0;
 let camera, faces = [], lastFrame = 0, scan;
 let message, messageUntil = 0;
 
@@ -44,10 +50,11 @@ function tell(text, duration = 3800) {
 
 function updateStatus() {
   let status;
+  const pct = Math.round(displayedPercent);
   if (performance.now() < messageUntil) status = message;
   else if (failed) status = 'Neural model unavailable offline';
-  else if (!device) {
-    status = 'Loading DistilBERT (cached locally)' + (percent == null ? '' : ' · ' + percent + '%');
+  else if (!interactive) {
+    status = 'Waiting for DistilBERT';
   } else {
     const hint = rewrite ? 'rewriting' : scan ? (faces.length ? 'look at the point' : 'waiting for a face') :
       camera && !faces.length ? 'waiting for a face' :
@@ -55,9 +62,45 @@ function updateStatus() {
     status = 'DistilBERT · ' + device + ' · ' + hint;
   }
   if ($('status').textContent !== status) $('status').textContent = status;
+  if (loaderPct) {
+    const label = failed ? 'Offline' : pct + '%';
+    if (loaderPct.textContent !== label) loaderPct.textContent = label;
+  }
+  if (loader) loader.classList.toggle('done', interactive && !failed);
   $('retry').hidden = !failed || performance.now() < messageUntil;
-  $('btn-diffuse').disabled = !device || !!rewrite || !!scan;
-  $('btn-calib').disabled = !!rewrite;
+  $('btn-cam').disabled = !interactive;
+  $('btn-diffuse').disabled = !interactive || !!rewrite || !!scan;
+  $('btn-reset').disabled = !interactive;
+  $('btn-calib').disabled = !interactive || !!rewrite;
+}
+
+function advanceReveal(dt) {
+  if (interactive || failed) return;
+  const target = device ? 100 : Math.min(94, percent || 0);
+  // Smooth continuous ramp so cached loads still fill cleanly word-by-word
+  // while live downloads track real ONNX progress closely.
+  const maxStep = device ? (dt / 1000) * 95 : (dt / 1000) * 42;
+  if (displayedPercent < target) {
+    displayedPercent = Math.min(target, displayedPercent + Math.max(maxStep * 0.25, Math.min(maxStep, (target - displayedPercent) * (1 - Math.exp(-dt / 160)))));
+  } else if (!device && percent >= 88 && displayedPercent < 96) {
+    // Gentle creep during final WASM/WebGPU session compile.
+    displayedPercent = Math.min(96, displayedPercent + (dt / 1000) * 2.5);
+  }
+  const want = device && displayedPercent >= 99.5
+    ? words.length
+    : Math.min(words.length - 1, Math.floor((displayedPercent / 100) * words.length));
+  while (revealedCount < want) {
+    const span = words[revealedCount++];
+    span.className = 'emerge';
+  }
+  if (device && revealedCount >= words.length) {
+    displayedPercent = 100;
+    interactive = true;
+    passage.classList.remove('loading');
+    passage.removeAttribute('aria-busy');
+    layout();
+  }
+  updateStatus();
 }
 
 function restore(text) {
@@ -75,24 +118,43 @@ function unavailable() {
   worker?.terminate();
   if (rewrite) restore(rewrite.passage);
   device = null;
+  interactive = false;
   failed = true;
   messageUntil = 0;
+  words.forEach(span => { span.className = 'emerge'; });
   updateStatus();
 }
 
 function loadModel() {
   failed = false;
-  percent = null;
+  device = null;
+  interactive = false;
+  percent = 0;
+  displayedPercent = 0;
+  revealedCount = 0;
+  pointer = null;
+  elapsed = 0;
+  heat.fill(0);
+  passage.classList.add('loading');
+  passage.setAttribute('aria-busy', 'true');
+  words.forEach((span, i) => {
+    span.removeAttribute('style');
+    span.textContent = opening[i];
+    span.className = 'unrevealed';
+  });
   updateStatus();
   try {
-    worker = new Worker(new URL('./diffusion-worker.js', import.meta.url), { type: 'module' });
+    worker = new Worker(new URL('./diffusion-worker.js?v=2', import.meta.url), { type: 'module' });
     worker.onerror = unavailable;
     worker.onmessage = ({ data }) => {
       if (data.id != null && data.id !== rewrite?.id) return;
       switch (data.type) {
-        case 'progress': percent = data.percent; break;
+        case 'progress': percent = Math.max(percent, data.percent); break;
         case 'failed': return unavailable();
-        case 'ready': device = data.device; break;
+        case 'ready':
+          device = data.device;
+          percent = 100;
+          break;
         case 'mask':
           for (const i of data.indices) words[i].className = 'mist';
           break;
@@ -127,7 +189,7 @@ function reveal(changes) {
 }
 
 function beginRewrite() {
-  if (!device || rewrite || scan || note.open) return;
+  if (!interactive || !device || rewrite || scan || note.open) return;
   elapsed = 0;
   rewrite = { id: ++serial, passage: words.map(w => w.textContent) };
   worker.postMessage({ type: 'rewrite', ...rewrite, heat });
@@ -135,6 +197,7 @@ function beginRewrite() {
 }
 
 function reset() {
+  if (!interactive) return;
   worker?.postMessage({ type: 'reset' });
   elapsed = 0;
   pointer = null;
@@ -157,7 +220,7 @@ function attend(x, y, gaze, dt) {
     const amount = Math.exp(-1.45 * (distance / radius) ** 2);
     if (amount <= .2) return;
     reading = true;
-    heat[i] = Math.min(1, heat[i] + dt * amount / (gaze ? 1150 : 770));
+    heat[i] = Math.min(1, heat[i] + dt * amount / (gaze ? 690 : 460));
   });
   return reading;
 }
@@ -167,7 +230,7 @@ function live(now) {
 }
 
 function point(event) {
-  if (note.open || scan || live(performance.now())) return;
+  if (!interactive || note.open || scan || live(performance.now())) return;
   pointer = { x: event.clientX, y: event.clientY };
 }
 passage.addEventListener('pointermove', point);
@@ -178,7 +241,7 @@ passage.addEventListener('pointerleave', event => {
 passage.addEventListener('pointercancel', () => pointer = null);
 passage.addEventListener('click', event => {
   const index = words.indexOf(event.target);
-  if (scan || index < 0) return;
+  if (!interactive || scan || index < 0) return;
   if (!rewrite) {
     heat[index] = Math.min(1, heat[index] + .48);
     illuminate(index);
@@ -193,7 +256,7 @@ function illuminate(i) {
   if (words[i].style.getPropertyValue('--light') !== light) words[i].style.setProperty('--light', light);
 }
 
-let last = performance.now(), previousTime = 0;
+let last = performance.now(), previousScale = -1;
 function tick(now) {
   const dt = Math.max(0, Math.min(100, now - last));
   last = now;
@@ -201,7 +264,9 @@ function tick(now) {
     messageUntil = 0;
     updateStatus();
   }
-  if (boxes && !note.open && !scan && !rewrite && !document.hidden) {
+  if (!interactive) {
+    advanceReveal(dt);
+  } else if (boxes && !note.open && !scan && !rewrite && !document.hidden) {
     let reading = false;
     if (live(now)) {
       for (const face of faces) {
@@ -213,7 +278,7 @@ function tick(now) {
     }
     if (reading) {
       heat.forEach((value, i) => {
-        heat[i] = value * Math.exp(-dt / 12500);
+        heat[i] = value * Math.exp(-dt / 7500);
         illuminate(i);
       });
       if (device && !$('pause').checked) {
@@ -222,9 +287,10 @@ function tick(now) {
       }
     }
   }
-  if (elapsed !== previousTime) {
-    $('cycle').style.transform = 'scaleX(' + elapsed / readingTime + ')';
-    previousTime = elapsed;
+  const scale = interactive ? elapsed / readingTime : displayedPercent / 100;
+  if (scale !== previousScale) {
+    $('cycle').style.transform = 'scaleX(' + scale + ')';
+    previousScale = scale;
   }
   requestAnimationFrame(tick);
 }
@@ -356,6 +422,7 @@ function scheduleFrame() {
 }
 
 async function toggleCamera() {
+  if (!interactive) return;
   if (camera) {
     stopCamera();
     return tell('Camera off');
@@ -422,11 +489,11 @@ document.addEventListener('fullscreenchange', () => {
 });
 document.addEventListener('keydown', event => {
   if (note.open || event.repeat || event.altKey || event.ctrlKey || event.metaKey) return;
-  if (event.code === 'Space' && device && !scan) {
+  if (event.code === 'Space' && interactive && device && !scan) {
     event.preventDefault();
     beginRewrite();
   }
-  if (event.key.toLowerCase() === 'c' && camera && !scan) startScan();
+  if (event.key.toLowerCase() === 'c' && interactive && camera && !scan) startScan();
   if (event.key === 'Escape' && scan) cancelScan();
 });
 window.addEventListener('pagehide', stopCamera);

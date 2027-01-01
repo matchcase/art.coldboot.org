@@ -15,7 +15,7 @@
     <link rel="preload" as="font" type="font/woff2" href="vendor/newsreader-latin-wght-normal.woff2" crossorigin>
     <link rel="stylesheet" href="../catalogue.css">
     <link rel="stylesheet" href="../room.css">
-    <link rel="stylesheet" href="gazer.css">
+    <link rel="stylesheet" href="gazer.css?v=2">
   </head>
   <body>
     <header class="topbar">
@@ -30,20 +30,21 @@
     </header>
 
     <main>
-      <p id="passage">Between two stations, I saw a room in the glass of the train. A man sat at a table with a sheet of paper in his hands. Each time we passed a light, he turned the page. Beyond him the rain fell on a row of empty seats. I put the palm of my hand against the cold window. For a little while the two of us held the same sheet of paper.</p>
+      <p id="passage">You look into a machine to find what it knows, and the looking leaves a trace inside its answer. Every word you hold steady becomes an anchor for the next sentence it invents. What it writes back quietly tilts where your eyes return. Neither mind stays untouched by the exchange. Between observer and instrument, habit turns into memory, and a borrowed voice begins to carry the shape of your attention.</p>
+      <div id="loader" aria-live="polite"><span>Preparing DistilBERT</span><span id="loader-pct">0%</span></div>
     </main>
     <div id="fixation" hidden>
       <span>Look at the point</span>
     </div>
 
     <footer class="controls">
-      <div class="status" role="status"><span id="status">Loading DistilBERT (cached locally)</span>
+      <div class="status" role="status"><span id="status">Waiting for DistilBERT</span>
         <button id="retry" hidden>Retry</button>
       </div>
       <div class="cluster">
-        <button id="btn-cam" class="btn" aria-pressed="false">Camera</button>
+        <button id="btn-cam" class="btn" aria-pressed="false" disabled>Camera</button>
         <button id="btn-diffuse" class="btn" aria-keyshortcuts="Space" disabled>Rewrite</button>
-        <button id="btn-reset" class="btn">Reset</button>
+        <button id="btn-reset" class="btn" disabled>Reset</button>
         <button id="btn-fs" class="btn">Fullscreen</button>
       </div>
     </footer>
@@ -56,7 +57,7 @@
       </div>
       <h2 id="title">Gazer</h2>
       <p class="label">By watching the page you change what it writes, and what it writes back redirects where you look next.</p>
-      <p>Rest your gaze, a pointer, or a finger on a word to hold it in place. After fourteen seconds of reading, the unwatched words dissolve and a new diffusion pass rewrites the passage around what you kept. Press Space to begin sooner.</p>
+      <p>Rest your gaze, a pointer, or a finger on a word to hold it in place. After ten seconds of reading, the unwatched words dissolve and a new diffusion pass rewrites the passage around what you kept. Press Space to begin sooner.</p>
       <p>In the installation, Cornell’s MDLM Diffusion Transformer runs on a GPU in PyTorch, raising attention directly on watched words between diffusion passes.</p>
       <p>In this browser, the words you linger on remain anchored as context while a quantized DistilBERT model denoises the masked passage in parallel over six rounds of masked text diffusion, using WebGPU or WebAssembly.</p>
       <p>MediaPipe tracks your irises on this device. Camera images stay here. Press C for five points of calibration, or click words as you read to refine the fit.</p>
@@ -73,6 +74,6 @@
         <small id="residual" role="status"></small>
       </div>
     </dialog>
-    <script type="module" src="gaze-text.js"></script>
+    <script type="module" src="gaze-text.js?v=2"></script>
   </body>
 </html>
