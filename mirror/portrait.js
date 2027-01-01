@@ -1,308 +1,313 @@
-import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/+esm';
-import {COUNT, geometry, SIZE} from './canonical.js';
+import {SIZE} from './canonical.js';
 
-export function texture(image) {
-  const map = new THREE.Texture(image);
-  map.flipY = false;
-  map.needsUpdate = true;
-  return map;
+const SURFACE = 13700;
+export const COUNT = 19800;
+export const STRIDE = 16;
+const TAU = 2*Math.PI;
+const {sin, cos, sqrt, abs, exp, max, min} = Math;
+const clamp = x => min(1, max(0, x));
+const mix = (a,b,t) => a + (b-a)*t;
+export function smooth(a,b,x) {
+  const t = clamp((x-a)/(b-a));
+  return t*t*(3-2*t);
 }
 
-async function image(url) {
-  const img = new Image();
-  img.src = url;
-  await img.decode();
-  return texture(img);
+function randomStream() {
+  let state = 91283;
+  return () => (state = state*16807 % 2147483647) / 2147483647;
 }
 
-export async function gallery() {
-  return Promise.all(['Nacre', 'Onyx', 'Opal'].map(async (name, i) => {
-    const path = new URL('./gallery/' + i, import.meta.url).href;
-    const [albedo, relief, shape] = await Promise.all([
-      image(path + '.webp'), image(path + '.png'), fetch(path + '.json').then(r => r.json())
-    ]);
-    return {name, albedo, relief, shape: Float32Array.from(shape)};
-  }));
-}
-
-export function snapshot(live, number) {
-  const canvas = new OffscreenCanvas(SIZE, SIZE);
-  canvas.getContext('2d').drawImage(live.albedo.image, 0, 0);
-  return {
-    name: 'Visitor ' + number, albedo: texture(canvas), shape: live.shape.slice(),
-    weights: {...live.weights}
-  };
-}
-
-const vertexShader = `
-  attribute vec3 destination, targetNormal;
-  uniform float blend;
-  varying vec2 atlas;
-  varying vec3 viewDir, n, p;
-  void main() {
-    p = mix(position, destination, blend);
-    n = normalMatrix * normalize(mix(normal, targetNormal, blend));
-    atlas = vec2(uv.x, 1. - uv.y);
-    vec4 mv = modelViewMatrix * vec4(p, 1.);
-    viewDir = -mv.xyz;
-    gl_Position = projectionMatrix * mv;
-  }
-`;
-const fragmentShader = `
-  varying vec2 atlas;
-  varying vec3 viewDir, n, p;
-  uniform sampler2D photoA, photoB, reliefA, reliefB;
-  uniform float blend, energy, sweep, syntheticA, syntheticB;
-  uniform mat3 normalMatrix;
-  void main() {
-    vec3 photo = mix(texture2D(photoA, atlas).rgb, texture2D(photoB, atlas).rgb, blend);
-    float sculpture = mix(syntheticA, syntheticB, blend);
-    vec3 packedMap = mix(texture2D(reliefA, atlas).rgb, texture2D(reliefB, atlas).rgb, blend);
-    vec2 xy = packedMap.rg * 2. - 1.;
-    vec3 mapped = normalMatrix * vec3(xy, sqrt(max(0., 1. - dot(xy, xy))));
-    vec3 N = normalize(mix(n, mapped, .24 * sculpture)), V = normalize(viewDir);
-    float rim = pow(1. - max(dot(N,V), 0.), 2.5);
-    vec3 L = normalize(vec3(-.65,.79,.74));
-    float key = smoothstep(-.55, .9, dot(N,L));
-    float pearl = pow(max(0.,dot(normalize(L+V), N)), 32.);
-    float value = dot(photo, vec3(.23,.67,.1));
-    vec3 porcelain = mix(vec3(.025,.086,.17), vec3(.94,1.04,1.12), value);
-    vec3 skin = mix(photo, porcelain, .25 + .50 * sculpture);
-    float relief = mix(1., .74 + .34 * packedMap.b, sculpture);
-    vec3 color = skin * mix(vec3(.41,.55,.72),vec3(1.14,1.16,1.2),key) * relief;
-    color += vec3(.75,.94,1.) * pearl * .11;
-    color += vec3(.24,.88,1.1) * rim * (1. - .78*smoothstep(4.6,6.5,p.z));
-    color += vec3(.06,.15,.21) * pow(max(N.x,0.),3.);
-    float d = abs(p.y - sweep);
-    float beam = exp(-d * 1.6) * .57 + exp(-d * 20.);
-    float lines = pow(.5 + .5 * cos(p.y * 37.), 5.);
-    color += energy * vec3(.26,.88,1.) * (beam + lines * .16 + .15 * rim);
-    gl_FragColor = vec4(color,1.);
-  }
-`;
-
-// The canonical OBJ ends at the oval. Extend its border into a separate,
-// dark glass cranial shell so the original 898 facial triangles stay intact.
-const oval = [10,109,67,103,54,21,162,127,234,93,132,58,172,136,150,149,176,148,
-  152,377,400,378,379,365,397,288,361,323,454,356,389,251,284,332,297,338];
-const rings = 26;
-function skull() {
-  const g = new THREE.BufferGeometry(), indices = [];
-  const count = oval.length;
-  for (let j = 0; j < rings; j++) for (let i = 0; i < count; i++) {
-    const a = j*count + i, b = j*count + (i+1)%count;
-    if (j === rings-1) indices.push(a, rings*count, b);
-    else indices.push(a, a+count, b, b, a+count, b+count);
-  }
-  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array((count * rings + 1) * 3), 3));
-  g.setIndex(indices);
-  return g;
-}
-
-function fitSkull(g, shape) {
-  for (let i = 0; i < oval.length; i++) {
-    const k = oval[i]*3;
-    const x = shape[k], y = shape[k+1], z = shape[k+2];
-    for (let j = 0; j < rings; j++) {
-      const t = j / rings, angle = t * Math.PI / 2;
-      const r = Math.cos(angle);
-      const bulge = Math.sin(t * Math.PI);
-      const top = Math.max(0, y/8);
-      g.attributes.position.setXYZ(j * oval.length + i,
-        x * (r + bulge * (.045 + .135 * top)),
-        y * r + 4.4 * bulge * top + t * 1.9 + Math.max(0,-y/9) * bulge * 1.5,
-        z + (-11.2 - z) * Math.sin(angle) * (1 - .22*top*r));
+function normals({indices}, p) {
+  const n = new Float32Array(p.length);
+  for (let i = 0; i < indices.length; i += 3) {
+    const a = indices[i]*3, b = indices[i+1]*3, c = indices[i+2]*3;
+    const x = p[b]-p[a], y = p[b+1]-p[a+1], z = p[b+2]-p[a+2];
+    const u = p[c]-p[a], v = p[c+1]-p[a+1], w = p[c+2]-p[a+2];
+    for (const k of [a,b,c]) {
+      n[k] += y*w-z*v;
+      n[k+1] += z*u-x*w;
+      n[k+2] += x*v-y*u;
     }
   }
-  g.attributes.position.setXYZ(oval.length*rings, 0, 1.9, -11.2);
-  g.attributes.position.needsUpdate = true;
-  g.computeVertexNormals();
-}
-
-function glass(uniforms, body) {
-  return new THREE.ShaderMaterial({
-    uniforms, side: THREE.DoubleSide,
-    vertexShader: `
-      varying vec3 p,n,v;
-      void main() {
-        p = position;
-        n = normalMatrix * normal;
-        vec4 mv = modelViewMatrix * vec4(position,1.);
-        v = -mv.xyz;
-        gl_Position = projectionMatrix * mv;
-      }`,
-    fragmentShader: `
-      varying vec3 p,n,v;
-      uniform float energy, sweep;
-      void main(){
-        vec3 N = normalize(n), V = normalize(v);
-        float rim = pow(1. - abs(dot(N,V)), 2.1);
-        float edge = pow(abs(dot(N, normalize(vec3(-.65,.68,.4)))), 5.);
-        float line = pow(.5+.5*cos(p.y*17. + p.z*.86), 6.);
-        vec3 color = vec3(.012,.045,.092) + vec3(.16,.39,.52)*edge;
-        color += vec3(.23,.84,1.)*(.81*rim + line * (.09 + rim*.35) + energy*exp(-abs(p.y-sweep)*1.6));
-        float opacity = ${body ? 'smoothstep(-17.,-10.,p.y)' : '1.'};
-        gl_FragColor = vec4(color * opacity, 1.);
-      }`
-  });
-}
-
-function shoulders() {
-  const points = [[.01,-17],[16,-17],[14,-15],[11,-13.8],[7,-12.6],[4.4,-11.2],
-    [3.7,-9],[3.55,-6],[3.25,-3],[0,-2]].map(([x,y]) => new THREE.Vector2(x,y));
-  const g = new THREE.LatheGeometry(new THREE.SplineCurve(points).getPoints(50), 96);
-  g.scale(1,1,.78);
-  g.translate(0,0,-3);
-  // Merge shading at the duplicate lathe seam.
-  const normal = g.attributes.normal;
-  for (let i = 0; i <= 50; i++) {
-    const n = new THREE.Vector3().fromBufferAttribute(normal,i)
-      .add(new THREE.Vector3().fromBufferAttribute(normal,96*51+i)).normalize();
-    for (const j of [i,96*51+i]) normal.setXYZ(j,n.x,n.y,n.z);
+  for (let k = 0; k < n.length; k += 3) {
+    const d = Math.hypot(n[k], n[k+1], n[k+2]) || 1;
+    for (let j = 0; j < 3; j++) n[k+j] /= d;
   }
-  return g;
+  return n;
 }
 
-// Blink, smile, jaw and brow fields act in canonical centimetres. Use changes
-// relative to capture for visitors, since their snapshot includes expression.
-function animateFace(base, portrait, weights, out) {
-  out.set(portrait.shape);
-  if (portrait.live || !weights) return;
-  const amount = name => (weights[name] || 0) - (portrait.weights?.[name] || 0);
-  const jaw = amount('jawOpen'), brow = amount('browInnerUp');
-  for (let i = 0; i < COUNT; i++) {
-    const k = i*3, x = base[k], y = base[k+1], u = Math.abs(x);
-    const side = x > 0 ? 'Left' : 'Right';
-    const lid = Math.exp(-((u-3.16)**2*.7 + (y-2.62)**2*2.4));
-    const arch = Math.exp(-((u-3.2)**2*.24 + (y-4.6)**2));
-    const lip = Math.exp(-((u-2.45)**2*.35 + (y+4.3)**2*.6));
-    const smile = amount('mouthSmile'+side) * lip;
-    out[k] += Math.sign(x) * smile * .52;
-    out[k+1] += smile * .75 - (y-2.61) * lid * amount('eyeBlink'+side)*1.05
-      + arch * (.5*brow + .35*amount('browOuterUp'+side) - .4*amount('browDown'+side))
-      - 1.55*jaw*THREE.MathUtils.smoothstep(-y, 4, 5)*Math.max(0,1-u*u/44);
+// Eye sockets sweep down on either side of the bridge. The lower boundary
+// follows the nasolabial folds. Use the same field on positions and albedo.
+function regions(x,y) {
+  const top = smooth(.65, 2.4, y-.95*exp(-x*x*.46));
+  const lower = smooth(2.05, 3.75, -y-.23*abs(x));
+  return [top, 1-top-lower, lower];
+}
+
+function samples({base, indices, uv}, random) {
+  const triangles = [];
+  let total = 0;
+  for (let i = 0; i < indices.length; i += 3) {
+    const [a,b,c] = indices.slice(i,i+3).map(j => j*3);
+    const x = base[b]-base[a], y = base[b+1]-base[a+1], z = base[b+2]-base[a+2];
+    const u = base[c]-base[a], v = base[c+1]-base[a+1], w = base[c+2]-base[a+2];
+    const area = .5*Math.hypot(y*w-z*v, z*u-x*w, x*v-y*u);
+    const X = abs(base[a]+base[b]+base[c])/3, Y = (base[a+1]+base[b+1]+base[c+1])/3;
+    const detail = 1 + 4.6*exp(-((X-3.1)**2*.48+(Y-2.6)**2*1.65))
+      + 1.9*exp(-(X*X*.18+(Y+4.25)**2*1.3)) + .7*exp(-(X*X*.32+(Y+1)**2*.6));
+    total += area*detail;
+    triangles.push({a,b,c,total,detail});
   }
+
+  const points = [];
+  for (let i = 0; i < triangles.length; i++) {
+    const {a,b,c,total:sum,detail} = triangles[i];
+    // One guaranteed sample per triangle plus an area-weighted low
+    // discrepancy sequence. Keep barycentric addresses stable across faces.
+    const count = i+1 + Math.round(sum/total*(SURFACE-triangles.length)) - points.length;
+    const phase = random();
+    for (let j = 0; j < count; j++) {
+      const r = sqrt((j+.12+.76*random())/count), s = (phase+j*.618033989)%1;
+      const l = 1-r, m = r*(1-s), n = r*s;
+      const x = base[a]*l+base[b]*m+base[c]*n;
+      const y = base[a+1]*l+base[b+1]*m+base[c+1]*n;
+      const z = base[a+2]*l+base[b+2]*m+base[c+2]*n;
+      const tex = d => uv[a/3*2+d]*l+uv[b/3*2+d]*m+uv[c/3*2+d]*n;
+      const pixel = Math.floor(tex(0)*SIZE) + SIZE*Math.floor((1-tex(1))*SIZE);
+      const veil = smooth(-1.9, 2.6, z) * smooth(8.35,5.15,y+.047*x*x)
+        * smooth(-9.45,-7.6,y-.057*x*x);
+      const sigma = (.116+.036*random())/sqrt(detail);
+      points.push({a,b,c,l,m,n,pixel,mask:regions(x,y),veil,sigma});
+    }
+  }
+  return points;
+}
+
+// A volume of swept locks, shadow below the mandible, neck tendons and
+// clavicle arcs. Vary their direction and scatter independently in depth.
+function volume(i, random, noise) {
+  const side = random() < .5 ? -1 : 1;
+  const t = random(), f = random();
+  const scatter = .16 + 1.35*f*f;
+  let x,y,z,angle,light,alpha;
+  if (i < 3200) {
+    const u = random()*2-1;
+    const sweep = t*Math.PI;
+    x = u*7.3 + 1.25*sin(sweep*1.55) + .55*sin(6*u+3*t);
+    y = 6.5 + 4.6*sin(sweep) - 6.8*t**4 - u*u*(4.4+1.4*t) + .48*sin(7*u+2*sweep);
+    z = -3.1 + (7.3-3.2*u*u)*cos(sweep);
+    angle = -.35 + 1.25*u + 1.8*t;
+    light = .25 + .41*(.5-.5*u)**2 + .18*sin(8*u+5*t);
+    alpha = (.08+.47*random()**3)*smooth(0,.22,t);
+  } else if (i < 4250) {
+    const a = t*1.6;
+    x = side*(7.05-1.2*t)*cos(a);
+    y = 6.2 - 11*random() - 2*t + sin(a*3);
+    z = -.8-8.7*sin(a);
+    angle = 1.4+side*.55*t;
+    light = .36-.11*side;
+    alpha = .12+.36*random()**3;
+  } else if (i < 4750) {
+    x = side*(6.5*t);
+    y = -8.1 + 4.4*t*t;
+    z = 3.5 - 5.5*t*t - 2*random();
+    angle = side*t;
+    light = .37;
+    alpha = .28*random();
+  } else if (i < 5450) {
+    x = side*(4.5-2.9*t + noise()*.84);
+    y = -4.8-9.3*t;
+    z = -3.8 + 4*t + noise()*1.45;
+    angle = side*1.24;
+    light = .47-.16*side;
+    alpha = .38*random()*smooth(0,.3,t);
+  } else {
+    x = side*(1.2+13*t);
+    y = -13.4 + 1.65*sin(t*3.9) - 1.75*t - 2.6*random()**2;
+    z = .9-4*t + 2*noise();
+    angle = side*(.36-.86*t);
+    light = .52-.13*side;
+    alpha = (.09+.45*random()**2)*smooth(1,.37,t);
+  }
+  x += noise()*scatter;
+  y += noise()*scatter;
+  z += noise()*scatter;
+  alpha *= smooth(14.3,10,y)*smooth(-17.5,-12.8,y)*smooth(16,12,abs(x))*(1-.78*f*f);
+  const size = .034+.129*random()**2;
+  return {x,y,z,angle,light,alpha,size};
+}
+
+// Match exposure across visitors using the face interior only.
+function exposure(photo) {
+  let sum = 0, count = 0;
+  for (let y = 117; y < 400; y += 5) for (let x = 126; x < 386; x += 5) {
+    sum += photo[y*SIZE+x];
+    count++;
+  }
+  return min(2.8, 157/max(1,sum/count));
 }
 
 export class Portrait {
   constructor(face) {
     this.face = face;
-    this.root = new THREE.Group();
-    this.head = new THREE.Group();
-    this.root.add(this.head);
-    const uniforms = this.uniforms = {};
-    for (const key of ['blend','energy','sweep','photoA','photoB','reliefA','reliefB','syntheticA','syntheticB','time','pixel'])
-      uniforms[key] = {value: 0};
-    const g = geometry(face, face.base.slice());
-    this.end = geometry(face, face.base.slice());
-    g.setAttribute('destination', this.end.attributes.position);
-    g.setAttribute('targetNormal', this.end.attributes.normal);
-    this.skin = new THREE.Mesh(g, new THREE.ShaderMaterial({
-      uniforms, vertexShader, fragmentShader, side: THREE.DoubleSide
-    }));
-    this.cap = new THREE.Mesh(skull(), glass(uniforms, false));
-    this.body = new THREE.Mesh(shoulders(), glass(uniforms, true));
-    this.head.add(this.skin, this.cap);
-    this.root.add(this.body);
-    this.shellShape = face.base.slice();
-    addHalo(this.root, uniforms);
+    const random = randomStream();
+    const noise = () => sqrt(-2*Math.log(random())) * cos(TAU*random());
+    this.points = samples(face, random);
+    for (let i = SURFACE; i < COUNT; i++) this.points.push(volume(i-SURFACE,random,noise));
+    for (const p of this.points) {
+      p.dx = noise(); p.dy = noise(); p.dz = noise();
+      p.spin = TAU*random();
+      p.grain = noise();
+      p.spark = random()**12;
+      // A second, finer population catches light between the broad grains.
+      p.fleck = smooth(.18,.52,p.spark);
+    }
+    this.frame = new Float32Array(COUNT*STRIDE);
   }
-  update(a, b, blend, progress, time, weights) {
-    const u = this.uniforms;
-    u.time.value = time;
-    u.blend.value = blend;
-    u.energy.value = Math.sin(Math.PI * progress);
-    u.sweep.value = 12 - 24 * progress;
-    u.photoA.value = a.albedo;
-    u.photoB.value = b.albedo;
-    u.reliefA.value = a.relief || b.relief || a.albedo;
-    u.reliefB.value = b.relief || a.relief || b.albedo;
-    u.syntheticA.value = a.relief ? 1 : 0;
-    u.syntheticB.value = b.relief ? 1 : 0;
-    this.root.position.y = .16 * Math.sin(time * 1.28);
-    // A settled gallery portrait only changes its transform and uniforms.
-    if (!weights && a === b && this.still === a) return;
-    this.still = !weights && a === b ? a : null;
-    const g = this.skin.geometry;
-    for (const [mesh, portrait] of [[g, a], [this.end, b]]) {
-      animateFace(this.face.base, portrait, weights, mesh.attributes.position.array);
-      mesh.attributes.position.needsUpdate = true;
-      mesh.computeVertexNormals();
+
+  synthesize(donors) {
+    const {base} = this.face;
+    const shape = new Float32Array(base.length);
+    const levels = donors.map(d => exposure(d.photo));
+    for (let k = 0; k < base.length; k += 3) {
+      const mask = regions(base[k],base[k+1]);
+      for (let j = 0; j < 3; j++) for (let d = 0; d < 3; d++) {
+        shape[k+j] += donors[d].shape[k+j]*mask[d];
+      }
     }
-    for (const i of oval) for (let k = 3*i; k < 3*i+3; k++) {
-      this.shellShape[k] = THREE.MathUtils.lerp(g.attributes.position.array[k],
-        this.end.attributes.position.array[k], blend);
+    const normal = normals(this.face, shape);
+    const data = new Float32Array(SURFACE*7);
+    for (let i = 0; i < SURFACE; i++) {
+      const {a,b,c,l,m,n,pixel,mask,veil,grain} = this.points[i];
+      const k = i*7;
+      for (let j = 0; j < 3; j++) {
+        data[k+j] = shape[a+j]*l+shape[b+j]*m+shape[c+j]*n;
+        data[k+3+j] = normal[a+j]*l+normal[b+j]*m+normal[c+j]*n;
+      }
+      let value = 0, relief = 0;
+      for (let d = 0; d < 3; d++) {
+        if (!mask[d]) continue;
+        const donor = donors[d], map = donor.relief;
+        value += donor.photo[pixel]*levels[d]*mask[d]/255;
+        if (map) {
+          const h = (map[4*pixel+2]/255*13-4);
+          relief += (h-donor.shape[a+2]*l-donor.shape[b+2]*m-donor.shape[c+2]*n)*mask[d]*.35;
+          for (let j = 0; j < 2; j++) {
+            data[k+3+j] += .18*mask[d]*(map[4*pixel+j]/127.5-1-data[k+3+j]);
+          }
+        }
+      }
+      const grainMap = donors[3].photo;
+      const fine = (grainMap[pixel]-.5*(grainMap[pixel-3]+grainMap[pixel+3]))*levels[3]/255;
+      value += fine*.21;
+      const offset = relief + (value-.6)*.13 + grain*(.022+.34*(1-veil));
+      for (let j = 0; j < 3; j++) data[k+j] += offset*data[k+3+j];
+      data[k+6] = value;
     }
-    fitSkull(this.cap.geometry, this.shellShape);
+    return data;
+  }
+
+  update(from, to, phase, pose, breath) {
+    const out = this.frame;
+    const blend = smooth(.29,.71,phase);
+    const energy = sin(Math.PI*phase)**2;
+    const {yaw,pitch,roll} = pose;
+    const cy = cos(yaw), sy = sin(yaw), cp = cos(pitch), sp = sin(pitch);
+    const cr = cos(roll), sr = sin(roll);
+    // Rz Ry Rx, shared by the means, tangent frames and normals.
+    const xx = cr*cy, xy = cr*sy*sp-sr*cp, xz = cr*sy*cp+sr*sp;
+    const yx = sr*cy, yy = sr*sy*sp+cr*cp, yz = sr*sy*cp-cr*sp;
+    const zx = -sy, zy = cy*sp, zz = cy*cp;
+    for (let i = 0; i < COUNT; i++) {
+      const p = this.points[i], k = i*STRIDE;
+      let x,y,z,nx,ny,nz,sx,syWidth,sz,angle,alpha,light;
+      if (i < SURFACE) {
+        const j = i*7;
+        x = mix(from[j],to[j],blend);
+        y = mix(from[j+1],to[j+1],blend);
+        z = mix(from[j+2],to[j+2],blend);
+        nx = mix(from[j+3],to[j+3],blend);
+        ny = mix(from[j+4],to[j+4],blend);
+        nz = mix(from[j+5],to[j+5],blend);
+        const len = 1/sqrt(nx*nx+ny*ny+nz*nz || 1);
+        nx *= len; ny *= len; nz *= len;
+        const value = mix(from[j+6],to[j+6],blend);
+        const key = smooth(-.28,1,-.66*nx+.5*ny+.55*nz-.038*x);
+        const gleam = max(0,-.42*nx+.34*ny+.84*nz)**24;
+        light = (.29+.89*key)*max(.065,value*1.46-.28)+.14*gleam;
+        const fine = smooth(.052,.126,p.sigma);
+        light += (.028+.047*fine)*p.grain + (.08+.17*fine)*p.spark;
+        light += .24*max(0,nx)**4;
+        alpha = (.87+.10*sin(p.spin))*p.veil;
+        sx = p.sigma*1.11;
+        syWidth = p.sigma*.80;
+        sz = p.sigma*.32;
+        angle = p.spin;
+      } else {
+        ({x,y,z,angle,alpha,light} = p);
+        nx = ny = 0; nz = 1;
+        sx = p.size*1.5;
+        syWidth = p.size*.58;
+        sz = p.size*.78;
+        light += .16*p.grain+.64*p.spark+.055;
+        alpha *= 1.18;
+      }
+
+      const size = 1-.61*p.fleck;
+      sx *= size; syWidth *= size; sz *= size;
+      // Stationary Gaussian variates keep trajectories continuous. An
+      // incompressible curl field bends their paths as variance grows.
+      if (energy > 0) {
+        const a = phase*4;
+        const u = y*.36+a, v = z*.38-a, w = x*.38+a;
+        x += energy*(5.6*p.dx + 1.8*(sin(v)+cos(u)) + .15*x);
+        y += energy*(4.6*p.dy + 1.8*(sin(w)+cos(v)) + .09*y);
+        z += energy*(6.1*p.dz + 1.8*(sin(u)+cos(w)));
+        const broadening = 1+energy*(.13+.14*p.spark);
+        sx *= broadening; syWidth *= broadening; sz *= 1+energy*.95;
+        angle += energy*p.spin*.45;
+        alpha *= 1-energy*(.85-.58*p.fleck);
+        light = mix(light,.71+.29*p.fleck,energy);
+      }
+
+      const head = i < SURFACE+4750;
+      const lift = head ? .14 : .23;
+      out[k] = head ? xx*x+xy*y+xz*z : x;
+      out[k+1] = (head ? yx*x+yy*y+yz*z : y) + lift*breath;
+      out[k+2] = head ? zx*x+zy*y+zz*z : z;
+      // Negative encodes a two-sided volume sample for the renderer.
+      out[k+3] = i < SURFACE ? alpha : -alpha;
+
+      // Rotate a tangent basis in its own plane, then scale its three
+      // columns by the standard deviations of the 3D ellipsoid.
+      const length = sqrt(nx*nx+nz*nz) || 1;
+      const tx = nz/length, tz = -nx/length;
+      const ca = cos(angle), sa = sin(angle);
+      const ax = tx*ca + ny*tz*sa, ay = length*sa, az = tz*ca - ny*tx*sa;
+      const bx = -tx*sa + ny*tz*ca, by = length*ca, bz = -tz*sa - ny*tx*ca;
+      if (head) {
+        out[k+4] = sx*(xx*ax+xy*ay+xz*az);
+        out[k+5] = sx*(yx*ax+yy*ay+yz*az);
+        out[k+6] = sx*(zx*ax+zy*ay+zz*az);
+        out[k+8] = syWidth*(xx*bx+xy*by+xz*bz);
+        out[k+9] = syWidth*(yx*bx+yy*by+yz*bz);
+        out[k+10] = syWidth*(zx*bx+zy*by+zz*bz);
+        out[k+12] = sz*(xx*nx+xy*ny+xz*nz);
+        out[k+13] = sz*(yx*nx+yy*ny+yz*nz);
+        out[k+14] = sz*(zx*nx+zy*ny+zz*nz);
+      } else {
+        out[k+4] = sx*ax; out[k+5] = sx*ay; out[k+6] = sx*az;
+        out[k+8] = syWidth*bx; out[k+9] = syWidth*by; out[k+10] = syWidth*bz;
+        out[k+12] = out[k+13] = 0; out[k+14] = sz;
+      }
+      const tone = clamp(light)*3;
+      const lo = Math.min(2,Math.floor(tone));
+      for (let channel = 0; channel < 3; channel++) {
+        out[k+7+channel*4] = mix(palette[lo][channel],palette[lo+1][channel],tone-lo)/255;
+      }
+    }
+    return energy;
   }
 }
 
-// A sparse volume of luminous dust, two inclined orbital filaments and a
-// separate wave of sparks. No displacement is applied to the skin itself.
-function addHalo(root, uniforms) {
-  const positions = [], params = [];
-  const random = THREE.MathUtils.seededRandom;
-  random(918);
-  for (let i = 0; i < 4600; i++) {
-    const angle = random()*Math.PI*2;
-    let x, y, z;
-    if (i < 2100) {
-      const r = 8.6 + random()**1.6 * 9;
-      y = random()*27 - 13;
-      x = r*Math.cos(angle);
-      z = r*Math.sin(angle) - 5;
-    } else if (i < 3600) {
-      const r = (i < 3000 ? 12 : 12.65) + random()**4 * .42;
-      x = r*Math.cos(angle);
-      y = r*Math.sin(angle);
-      z = -5 + x * (i < 3000 ? .15 : -.28);
-    } else {
-      x = Math.cos(angle)*8;
-      y = random()*19 - 9;
-      z = Math.sin(angle)*6;
-    }
-    positions.push(x,y,z);
-    params.push(random(),random(), i >= 3600 ? 2 : i >= 2100 ? 1 : 0);
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
-  g.setAttribute('params',new THREE.Float32BufferAttribute(params,3));
-  root.add(new THREE.Points(g,new THREE.ShaderMaterial({
-    uniforms, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-    vertexShader: `
-      attribute vec3 params;
-      uniform float time, energy, sweep, pixel;
-      varying float light;
-      void main() {
-        vec3 p = position;
-        float phase = time * (.3 + params.x) + params.y * 30.;
-        light = (.42 + .31*sin(phase*2.)) * (.5 + params.y);
-        float size = 1.8 + pow(params.x, 4.)*4.8;
-        if (params.z < .5) {
-          float a = time * .085 * params.x;
-          p.xz = mat2(cos(a), sin(a), -sin(a), cos(a))*p.xz;
-          p.y += sin(phase) * .64;
-          if (p.z > 0.) light *= .43;
-          p.xz *= 1. + energy * .22;
-        } else if (params.z < 1.5) {
-          size *= .96;
-          light *= 1.42;
-          p.z += sin(time*.5) * p.y*.18;
-        } else {
-          light *= energy * 2. * exp(-abs(p.y-sweep)*.29);
-          p.xz *= 1. + energy * params.y * .95;
-          p.y += energy * sin(phase)*1.6;
-        }
-        vec4 mv = modelViewMatrix * vec4(p,1.);
-        gl_PointSize = pixel * size * (1. + .6*energy) * 55. / -mv.z;
-        gl_Position = projectionMatrix * mv;
-      }`,
-    fragmentShader: `
-      varying float light;
-      void main(){
-        vec2 d = gl_PointCoord * 2. - 1.;
-        float q = dot(d,d);
-        gl_FragColor = vec4(.42,.85,1., light*(exp(-q*6.) + .72*exp(-q*22.)));
-      }`
-  })));
-}
+const palette = [[0,0,0],[26,27,31],[154,156,162],[240,236,228]];

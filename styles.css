@@ -67,28 +67,24 @@ code { font: 400 .88em/1 var(--mono); }
   container-type: size;
 }
 #specimen-mirror { background: var(--black); }
-#specimen-gazer { background: var(--midnight); }
+#specimen-gazer { background: var(--ground); }
 .specimen > * { position: absolute; inset: 0; width: 100%; height: 100%; }
 .specimen img { display: block; object-fit: cover; }
 .specimen canvas { display: block; opacity: 0; transition: opacity .7s ease; touch-action: pan-y; }
 .specimen.live canvas { opacity: 1; }
 
-/* Same proportions as the live setting in gallery.js: six lines, with the
-   second on the portrait's eye line */
+/* Same quiet monochrome proportions as the live specimen in gallery.js */
 .specimen .passage {
   inset: 16.5cqh 9cqw auto;
   width: auto;
   height: 66.9cqh;
   overflow: hidden;
   font: 400 max(17px, 7.64cqh)/1.46 var(--serif);
-  color: #929eae;
+  color: #686c75;
 }
 .passage em {
   font-style: normal;
-  color: var(--gold);
-  text-decoration: underline;
-  text-decoration-thickness: 1px;
-  text-underline-offset: .2em;
+  color: var(--ivory);
 }
 #specimen-gazer.live .passage { opacity: 0; }
 

@@ -1,5 +1,3 @@
-import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/+esm';
-
 export const COUNT = 468;
 export const SIZE = 512;
 
@@ -28,110 +26,85 @@ export async function loadFace() {
   return {base: Float32Array.from(positions), uv, indices, neighbors: neighbors.map(s => [...s])};
 }
 
-export function geometry(face, positions) {
-  const g = new THREE.BufferGeometry();
-  g.setIndex(face.indices);
-  g.setAttribute('uv', new THREE.BufferAttribute(face.uv, 2));
-  g.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  g.computeVertexNormals();
-  return g;
-}
+// The landmark transform is column major. Remove rotation with its transpose,
+// then solve for a uniform scale and translation on rigid facial anchors.
+const anchors = [10,21,54,67,103,109,127,162,234,33,133,6,168,263,362,251,284,297,332,338,356,389,454];
 
-export function rotation(matrix) {
-  const pose = new THREE.Matrix4().fromArray(matrix);
-  return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().extractRotation(pose)).normalize();
-}
-
-// Orthographic similarity fit constrained by MediaPipe's metric Procrustes
-// rotation. Invert Y and Z and use image width for Z before removing the pose.
-// Estimate translation and a single uniform scale on relatively rigid anchors.
-const anchors = [10, 21, 54, 67, 103, 109, 127, 162, 234, 33, 133, 6, 168,
-  263, 362, 251, 284, 297, 332, 338, 356, 389, 454];
-export function fit(face, points, matrix, aspect) {
-  const inverse = rotation(matrix).invert();
-  const q = points.slice(0, COUNT).map(p =>
-    new THREE.Vector3(p.x - .5, (.5 - p.y) / aspect, -p.z).applyQuaternion(inverse));
-  const a = new THREE.Vector3(), b = new THREE.Vector3(), tmp = new THREE.Vector3();
-  for (const i of anchors) {
-    a.add(q[i]);
-    b.add(tmp.fromArray(face.base, i * 3));
-  }
-  a.divideScalar(anchors.length);
-  b.divideScalar(anchors.length);
-  let dot = 0, length = 0;
-  for (const p of q) p.sub(a);
-  for (const i of anchors) {
-    dot += q[i].dot(tmp.fromArray(face.base, i * 3).sub(b));
-    length += q[i].lengthSq();
-  }
-  const scale = dot / Math.max(length, 1e-8);
-  const delta = q.map((p, i) => {
-    p.multiplyScalar(scale).add(b).sub(tmp.fromArray(face.base, i * 3));
-    p.z *= .52; // monocular depth is less reliable
-    return p.clampLength(0, 1.35);
-  });
-  const out = face.base.slice();
+export function fit({base, neighbors}, points, m, aspect) {
+  const q = new Float32Array(base.length);
   for (let i = 0; i < COUNT; i++) {
-    const ring = face.neighbors[i];
-    tmp.set(0, 0, 0);
-    for (const j of ring) tmp.add(delta[j]);
-    tmp.multiplyScalar(.32 / ring.length).addScaledVector(delta[i], .68);
-    const k = 3 * i;
-    out[k] += tmp.x * .82;
-    out[k+1] += tmp.y * .82;
-    out[k+2] += tmp.z * .82;
+    const {x, y, z} = points[i];
+    for (let j = 0; j < 3; j++) {
+      const k = j * 4;
+      q[3*i+j] = (x-.5)*m[k] + (.5-y)/aspect*m[k+1] - z*m[k+2];
+    }
   }
-  return out;
+  const a = [0,0,0], b = [0,0,0];
+  for (const i of anchors) for (let j = 0; j < 3; j++) {
+    a[j] += q[3*i+j] / anchors.length;
+    b[j] += base[3*i+j] / anchors.length;
+  }
+  let dot = 0, norm = 0;
+  for (const i of anchors) for (let j = 0; j < 3; j++) {
+    const t = q[3*i+j] - a[j];
+    dot += t * (base[3*i+j] - b[j]);
+    norm += t*t;
+  }
+  const scale = dot / Math.max(norm, 1e-8);
+  for (let k = 0; k < q.length; k++) {
+    q[k] = ((q[k]-a[k%3])*scale + b[k%3] - base[k]) * (k%3 === 2 ? .52 : 1);
+  }
+  const shape = base.slice();
+  for (let i = 0; i < COUNT; i++) {
+    const k = 3*i, ring = neighbors[i];
+    const gain = .88 * Math.min(1, 1.6 / Math.hypot(q[k], q[k+1], q[k+2]));
+    for (let j = 0; j < 3; j++) {
+      let mean = 0;
+      for (const v of ring) mean += q[v*3+j] / ring.length;
+      shape[k+j] += gain * (.8*q[k+j] + .2*mean);
+    }
+  }
+  return shape;
 }
 
-// Rasterize directly in atlas space. Shared triangle edges are filled by the
-// GPU's coverage rules, avoiding canvas clipping seams and per-triangle draws.
+// Precompute the inverse UV map once in the worker. Only pixels inside a
+// canonical triangle enter memory. This also works with the CPU delegate.
 export class Atlas {
-  constructor(face, canvas = new OffscreenCanvas(SIZE, SIZE)) {
-    this.renderer = new THREE.WebGLRenderer({canvas, alpha: false, depth: false});
-    this.renderer.setSize(SIZE, SIZE, false);
-    this.photo = new THREE.Texture();
-    this.photo.flipY = false;
-    this.photo.generateMipmaps = false;
-    this.photo.minFilter = THREE.LinearFilter;
-    this.source = new THREE.BufferAttribute(new Float32Array(COUNT * 2), 2);
-    const g = geometry(face, face.base);
-    g.setAttribute('sourceUV', this.source);
-    this.camera = new THREE.Camera();
-    this.mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({
-      uniforms: {photo: {value: this.photo}, relief: {value: false}},
-      vertexShader: `
-        attribute vec2 sourceUV;
-        varying vec2 sampleUV;
-        varying vec3 surface;
-        void main() {
-          sampleUV = sourceUV;
-          surface = vec3(normal.xy * .5 + .5, (position.z + 4.) / 13.);
-          gl_Position = vec4(uv * 2. - 1., 0., 1.);
-        }`,
-      fragmentShader: `
-        uniform sampler2D photo;
-        uniform bool relief;
-        varying vec2 sampleUV;
-        varying vec3 surface;
-        void main() {
-          gl_FragColor = relief ? vec4(surface, 1.) : texture2D(photo, sampleUV);
-        }`
-    }));
-    this.mesh.frustumCulled = false;
-  }
-  bake(frame, points, reliefPositions = null) {
-    const g = this.mesh.geometry;
-    if (reliefPositions) {
-      g.setAttribute('position', new THREE.BufferAttribute(reliefPositions, 3));
-      g.computeVertexNormals();
+  constructor({uv, indices}) {
+    const pixels = [], corners = [], weights = [];
+    for (let t = 0; t < indices.length; t += 3) {
+      const tri = indices.slice(t, t+3);
+      const [ax,bx,cx] = tri.map(i => uv[2*i]*SIZE-.5);
+      const [ay,by,cy] = tri.map(i => (1-uv[2*i+1])*SIZE-.5);
+      const det = (by-cy)*(ax-cx) + (cx-bx)*(ay-cy);
+      if (!det) continue;
+      for (let y = Math.ceil(Math.min(ay,by,cy)); y <= Math.max(ay,by,cy); y++) {
+        for (let x = Math.ceil(Math.min(ax,bx,cx)); x <= Math.max(ax,bx,cx); x++) {
+          const a = ((by-cy)*(x-cx)+(cx-bx)*(y-cy))/det;
+          const b = ((cy-ay)*(x-cx)+(ax-cx)*(y-cy))/det;
+          if (a < 0 || b < 0 || a+b > 1) continue;
+          pixels.push(y*SIZE+x);
+          corners.push(...tri);
+          weights.push(a,b,1-a-b);
+        }
+      }
     }
-    this.mesh.material.uniforms.relief.value = !!reliefPositions;
-    for (let i = 0; i < COUNT; i++) this.source.setXY(i, points[i].x, points[i].y);
-    this.source.needsUpdate = true;
-    this.photo.image = frame;
-    this.photo.needsUpdate = true;
-    this.renderer.render(this.mesh, this.camera);
-    return this.renderer.domElement;
+    this.pixels = Uint32Array.from(pixels);
+    this.corners = Uint16Array.from(corners);
+    this.weights = Float32Array.from(weights);
+  }
+
+  bake({data, width, height}, points) {
+    const {pixels, corners, weights} = this;
+    const atlas = new Uint8Array(SIZE*SIZE);
+    for (let i = 0, k = 0; i < pixels.length; i++, k += 3) {
+      const a = points[corners[k]], b = points[corners[k+1]], c = points[corners[k+2]];
+      const x = Math.floor(width*(a.x*weights[k]+b.x*weights[k+1]+c.x*weights[k+2]));
+      const y = Math.floor(height*(a.y*weights[k]+b.y*weights[k+1]+c.y*weights[k+2]));
+      if (x < 0 || y < 0 || x >= width || y >= height) continue;
+      const p = 4*(y*width+x);
+      atlas[pixels[i]] = (54*data[p]+183*data[p+1]+19*data[p+2]) >> 8;
+    }
+    return atlas;
   }
 }

@@ -1,8 +1,8 @@
 import { Matrix, QrDecomposition } from './vendor/matrix.js';
 import { OneEuroFilter } from './vendor/OneEuroFilter.js';
 
-const PROFILE = 'gaze_text_calib_v2';
-export const GRID = [0.16, 0.5, 0.84].flatMap(y => [0.1, 0.5, 0.9].map(x => [x, y]));
+const PROFILE = 'gaze_text_calib_v3';
+export const GRID = [[.5, .5], [.12, .16], [.88, .16], [.12, .84], [.88, .84]];
 const clamp = x => Math.min(0.98, Math.max(0.02, x));
 
 export async function createLandmarker(delegate) {
@@ -71,92 +71,6 @@ export function medianSample(samples) {
   });
 }
 
-// Scale using the grid only. Floors prevent tiny head tremors or a nearly
-// constant blendshape from dominating a calibration with very little motion.
-function train(rows) {
-  const grid = rows.slice(0, GRID.length);
-  const mean = grid[0].raw.map((_, i) => grid.reduce((sum, r) => sum + r.raw[i], 0) / grid.length);
-  const scale = [0.018, 0.012, 0.08, 0.08, 0.065, 0.065].map((floor, i) =>
-    Math.max(floor, Math.sqrt(grid.reduce((sum, r) => sum + (r.raw[i] - mean[i]) ** 2, 0) / grid.length)));
-  function features(raw) {
-    const [x, y, u, v, yaw, pitch] = raw.map((n, i) =>
-      Math.max(-3, Math.min(3, (n - mean[i]) / scale[i])));
-    return [1, x, y, u, v, yaw, pitch, x * y, x * x, y * y];
-  }
-
-  // Solve the augmented least-squares problem directly with ml-matrix QR.
-  // Leave the intercept free and shrink quadratic terms more than linear ones.
-  // Give the neutral fixation more influence than a single peripheral
-  // sample. Keep the subsequent accuracy check entirely out of the fit.
-  const weights = rows.map((_, i) => i === 4 ? Math.sqrt(3) : 1);
-  const design = rows.map((r, i) => features(r.raw).map(x => x * weights[i]));
-  const targets = rows.map((r, i) => r.target.map(x => x * weights[i]));
-  const penalties = [0, 0.35, 0.35, 0.8, 0.8, 1, 1, 1.5, 3, 3];
-  for (let i = 1; i < penalties.length; i++) {
-    design.push(penalties.map((p, j) => i === j ? Math.sqrt(p) : 0));
-    targets.push([0, 0]);
-  }
-  const coefficients = new QrDecomposition(new Matrix(design)).solve(new Matrix(targets));
-  return raw => Matrix.rowVector(features(raw)).mmul(coefficients).getRow(0);
-}
-
-export class Calibration {
-  constructor() {
-    this.rows = [];
-    try {
-      const rows = JSON.parse(localStorage.getItem(PROFILE));
-      if (Array.isArray(rows) && rows.length >= GRID.length && rows.length <= GRID.length + 24 &&
-          rows.every(({ raw, target }) => Array.isArray(raw) && raw.length === 6 &&
-            raw.every(v => Number.isFinite(v) && Math.abs(v) < 4) &&
-            Array.isArray(target) && target.length === 2 && target.every(v => Number.isFinite(v) && v >= 0 && v <= 1))) {
-        this.fit(rows, false);
-      }
-    } catch { /* Private browsing or corrupt profile. */ }
-  }
-
-  get calibrated() { return this.rows.length > 0; }
-
-  predict(raw) {
-    if (this.calibrated) return this.model(raw).map(clamp);
-    // Approximate feedback before the first grid, in screen coordinates.
-    const [x, y, u, v, yaw, pitch] = raw;
-    return [0.5 + 2.4 * x + 0.36 * u - yaw, 0.62 + 3 * y + 0.5 * v + pitch].map(clamp);
-  }
-
-  fit(rows, save = true) {
-    const predict = train(rows);
-    const grid = rows.slice(0, GRID.length);
-    const error = grid.reduce((sum, {raw, target}) => {
-      const [x, y] = predict(raw);
-      return sum + Math.hypot(x - target[0], y - target[1]);
-    }, 0) / grid.length;
-    // A stationary or incoherent scan must not replace a working profile.
-    if (!Number.isFinite(error) || error > 0.19) return false;
-    this.rows = rows;
-    this.model = predict;
-    if (save) {
-      try { localStorage.setItem(PROFILE, JSON.stringify(rows)); }
-      catch { return 'session'; }
-    }
-    return true;
-  }
-
-  refine(raw, target) {
-    if (!this.calibrated) return false;
-    const clicks = this.rows.slice(GRID.length).slice(-23);
-    return this.fit([...this.rows.slice(0, GRID.length), ...clicks, { raw, target }]);
-  }
-
-  clear() {
-    this.rows = [];
-    this.model = null;
-    try {
-      localStorage.removeItem(PROFILE);
-      localStorage.removeItem('gaze_text_calib_v1');
-    } catch { /* In-memory profile is already cleared. */ }
-  }
-}
-
 export class EyeTracker {
   constructor() {
     this.calibration = new Calibration();
@@ -165,7 +79,7 @@ export class EyeTracker {
   }
 
   update(result, video, ms) {
-    const available = this.tracks.filter(t => ms - t.lastSeen < 450);
+    const available = this.tracks.filter(t => ms - t.lastSeen < 1500);
     const viewers = [];
     for (let i = 0; i < result.faceLandmarks.length; i++) {
       const face = measure(result, i, video.videoWidth, video.videoHeight);
@@ -179,7 +93,7 @@ export class EyeTracker {
       };
       track.nose = face.nose;
       track.lastSeen = ms;
-      if (!face.blinking) {
+      if (!face.blinking && this.calibration.ready) {
         const prediction = this.calibration.predict(face.raw);
         track.xy = prediction.map((v, axis) => track.filters[axis].filter(v, ms / 1000));
       }
@@ -187,6 +101,124 @@ export class EyeTracker {
         confidence: face.blinking ? 0 : Math.max(0.45, 1 - Math.abs(face.raw[4]) * 0.6) });
     }
     this.tracks = [...viewers.map(v => v.track), ...available];
-    return viewers.filter(v => v.track.xy).sort((a, b) => a.id - b.id);
+    return viewers.sort((a, b) => a.id - b.id);
+  }
+}
+
+// Each point has its own clock. A blink excludes the whole interval across
+// it. Only confirmed absence discards the unfinished point.
+export class Fixation {
+  constructor(centerOnly) {
+    this.points = centerOnly ? GRID.slice(0, 1) : GRID;
+    this.rows = [];
+    this.restart();
+  }
+
+  get target() { return this.points[this.rows.length]; }
+
+  restart() {
+    this.elapsed = 0;
+    this.last = null;
+    this.samples = [];
+  }
+
+  observe(face, now) {
+    if (!face || face.blinking) {
+      this.last = null;
+      if (!face) {
+        this.missingSince ??= now;
+        if (now - this.missingSince > 1500) this.restart();
+      } else {
+        this.missingSince = null;
+      }
+      return false;
+    }
+    this.missingSince = null;
+    if (this.last !== null) this.elapsed += Math.min(400, now - this.last);
+    this.last = now;
+    if (this.elapsed >= 200) this.samples.push(face.raw);
+    if (this.elapsed < (this.points.length === 1 ? 1000 : 850) || this.samples.length < 3) return false;
+    this.rows.push({ raw: medianSample(this.samples), target: this.target });
+    this.restart();
+    return true;
+  }
+}
+
+// Fit screen coordinates as affine functions of the six measurements.
+// Shrink toward a center-relative response so a single neutral sample is
+// immediately useful, even before there are enough clicks to learn slopes.
+function train(grid, clicks) {
+  const center = grid[0].raw;
+  const scale = [.025, .018, .10, .10, .08, .08].map((floor, i) =>
+    Math.max(floor, Math.sqrt(grid.reduce((sum, r) => sum + (r.raw[i] - center[i]) ** 2, 0) / grid.length)));
+  const features = raw => [1, ...raw.map((v, i) =>
+    Math.max(-4, Math.min(4, (v - center[i]) / scale[i])))];
+  const design = [], targets = [];
+  function add(row, target, weight) {
+    design.push(row.map(x => x * Math.sqrt(weight)));
+    targets.push(target.map(x => x * Math.sqrt(weight)));
+  }
+  grid.forEach(({ raw, target }, i) => add(features(raw), target, i === 0 ? 3 : 1));
+  clicks.forEach(({ raw, target }) => add(features(raw), target, .4));
+  const prior = [[4, 0], [0, 6], [.48, 0], [0, .58], [-.85, 0], [0, .85]];
+  prior.forEach((pair, i) => {
+    const row = Array(7).fill(0);
+    row[i + 1] = 1;
+    add(row, pair.map(slope => slope * scale[i]), i >= 4 ? 1 : .45);
+  });
+  const weights = new QrDecomposition(new Matrix(design)).solve(new Matrix(targets));
+  return raw => Matrix.rowVector(features(raw)).mmul(weights).getRow(0);
+}
+
+export class Calibration {
+  constructor() {
+    this.grid = [];
+    this.clicks = [];
+    try {
+      const saved = JSON.parse(localStorage.getItem(PROFILE));
+      if (saved && [1, GRID.length].includes(saved.grid.length) && saved.clicks.length <= 20 &&
+          [...saved.grid, ...saved.clicks].every(({ raw, target }) =>
+            Array.isArray(raw) && raw.length === 6 && raw.every(v => Number.isFinite(v) && Math.abs(v) < 4) &&
+            Array.isArray(target) && target.length === 2 && target.every(v => Number.isFinite(v) && v >= 0 && v <= 1))) {
+        this.fit(saved.grid, saved.clicks, false);
+      }
+    } catch { /* Private browsing or corrupt profile. */ }
+  }
+
+  get ready() { return !!this.model; }
+
+  predict(raw) { return this.model(raw).map(clamp); }
+
+  fit(grid, clicks = [], save = true) {
+    const predict = train(grid, clicks);
+    const error = grid.reduce((sum, { raw, target }) => {
+      const [x, y] = predict(raw);
+      return sum + Math.hypot(x - target[0], y - target[1]);
+    }, 0) / grid.length;
+    if (!Number.isFinite(error) || error > .28) return { accepted: false, error };
+    this.grid = grid;
+    this.clicks = clicks;
+    this.model = predict;
+    this.error = grid.length === GRID.length ? error : null;
+    // A neutral lock alone is specific to this sitting.
+    if (save && (clicks.length || this.error !== null)) {
+      try { localStorage.setItem(PROFILE, JSON.stringify({ grid, clicks })); }
+      catch { /* The session can still use the fit. */ }
+    }
+    return { accepted: true, error };
+  }
+
+  refine(raw, target) {
+    if (this.ready) this.fit(this.grid, [...this.clicks.slice(-19), { raw, target }]);
+  }
+
+  clear() {
+    this.grid = [];
+    this.clicks = [];
+    this.model = null;
+    this.error = null;
+    try {
+      for (const key of [PROFILE, 'gaze_text_calib_v2', 'gaze_text_calib_v1']) localStorage.removeItem(key);
+    } catch { /* In-memory profile is already cleared. */ }
   }
 }

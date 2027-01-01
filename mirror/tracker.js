@@ -1,6 +1,6 @@
 // Classic worker: the MediaPipe WASM loader uses importScripts. Both tracking
 // and UV rasterization run off the animation thread, with one frame in flight.
-let tracker, delegate, atlas, face, fit, create;
+let camera, tracker, delegate, atlas, face, fit, create;
 
 async function initialize() {
   const [vision, canonical] = await Promise.all([
@@ -34,22 +34,28 @@ async function initialize() {
 self.onmessage = async ({data: {frame, time}}) => {
   try {
     if (!frame) return await initialize();
+    // Mirror before detection so pose, expression and albedo share handedness.
+    if (camera?.canvas.width !== frame.width || camera.canvas.height !== frame.height) {
+      camera = new OffscreenCanvas(frame.width, frame.height).getContext('2d', {willReadFrequently:true});
+      camera.setTransform(-1, 0, 0, 1, frame.width, 0);
+    }
+    camera.drawImage(frame, 0, 0);
     let result;
     try {
-      result = tracker.detectForVideo(frame, time);
+      result = tracker.detectForVideo(camera.canvas, time);
     } catch (error) {
       if (delegate === 'CPU') throw error;
       tracker.close();
       tracker = await create('CPU');
-      result = tracker.detectForVideo(frame, time);
+      result = tracker.detectForVideo(camera.canvas, time);
     }
     const points = result.faceLandmarks[0];
     const matrix = result.facialTransformationMatrixes[0]?.data;
     if (!points || !matrix) return postMessage({missing: true});
     const positions = fit(face, points, matrix, frame.width / frame.height);
     const weights = Object.fromEntries(result.faceBlendshapes[0].categories.map(c => [c.categoryName, c.score]));
-    const bitmap = atlas.bake(frame, points).transferToImageBitmap();
-    postMessage({bitmap, positions, weights, matrix, points, delegate}, [bitmap, positions.buffer]);
+    const photo = atlas.bake(camera.getImageData(0, 0, frame.width, frame.height), points);
+    postMessage({photo, shape:positions, weights, matrix, delegate}, [photo.buffer, positions.buffer]);
   } catch (error) {
     postMessage({error: error.message || String(error)});
   } finally {

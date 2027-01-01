@@ -1,75 +1,52 @@
-import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/+esm';
-import {PLYExporter} from 'https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/exporters/PLYExporter.js/+esm';
-import {SIZE} from './canonical.js';
+import {COUNT, STRIDE} from './portrait.js';
 
-// A PLY carries vertex colors. Sample inside the triangles too, so the
-// exported texture retains the eyes, lips and other high-frequency areas.
-function sampleFace(portrait) {
-  const {uniforms: u, skin} = portrait;
-  const canvas = new OffscreenCanvas(SIZE, SIZE);
-  const ctx = canvas.getContext('2d');
-  ctx.drawImage(u.photoA.value.image, 0, 0);
-  ctx.globalAlpha = u.blend.value;
-  ctx.drawImage(u.photoB.value.image, 0, 0);
-  const pixels = ctx.getImageData(0, 0, SIZE, SIZE).data;
-  const {position, destination, uv} = skin.geometry.attributes;
-  const coords = Array.from({length: position.count}, (_,i) => [
-    ...new THREE.Vector3().fromBufferAttribute(position, i)
-      .lerp(new THREE.Vector3().fromBufferAttribute(destination, i), u.blend.value).toArray(),
-    uv.getX(i), uv.getY(i)
-  ]);
-  let indices = skin.geometry.index.array;
-  for (let pass = 0; pass < 3; pass++) {
-    const edges = new Map(), next = [];
-    function midpoint(a, b) {
-      const key = Math.min(a,b)*65536 + Math.max(a,b);
-      if (!edges.has(key)) {
-        edges.set(key, coords.length);
-        coords.push(coords[a].map((value,k) => (value + coords[b][k]) / 2));
-      }
-      return edges.get(key);
-    }
-    for (let i = 0; i < indices.length; i += 3) {
-      const a = indices[i], b = indices[i+1], c = indices[i+2];
-      const d = midpoint(a,b), e = midpoint(b,c), f = midpoint(c,a);
-      next.push(a,d,f, d,b,e, f,e,c, d,e,f);
-    }
-    indices = next;
+function quaternion([a,d,g], [b,e,h], [c,f,i]) {
+  const trace = a+e+i;
+  if (trace > 0) {
+    const s = 2*Math.sqrt(1+trace);
+    return [s/4,(h-f)/s,(c-g)/s,(d-b)/s];
   }
-  const vertices = [], colors = [], color = new THREE.Color();
-  for (const [x,y,z,s,t] of coords) {
-    vertices.push(x,y,z);
-    const k = 4 * (Math.floor((1-t)*SIZE) * SIZE + Math.floor(s*SIZE));
-    colors.push(...color.fromArray(pixels,k).multiplyScalar(1/255).convertSRGBToLinear().toArray());
+  if (a > e && a > i) {
+    const s = 2*Math.sqrt(1+a-e-i);
+    return [(h-f)/s,s/4,(b+d)/s,(c+g)/s];
   }
-  const g = new THREE.BufferGeometry();
-  g.setIndex(indices);
-  g.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-  g.computeVertexNormals();
-  return g;
+  if (e > i) {
+    const s = 2*Math.sqrt(1+e-a-i);
+    return [(c-g)/s,(b+d)/s,s/4,(f+h)/s];
+  }
+  const s = 2*Math.sqrt(1+i-a-e);
+  return [(d-b)/s,(c+g)/s,(f+h)/s,s/4];
 }
 
-export function exportPLY(portrait) {
-  const group = new THREE.Group();
-  portrait.root.updateMatrixWorld(true);
-  for (const part of [portrait.skin, portrait.cap, portrait.body]) {
-    const g = part === portrait.skin ? sampleFace(portrait) : part.geometry.clone();
-    if (!g.attributes.color) {
-      const colors = [];
-      const normal = g.attributes.normal;
-      const color = new THREE.Color(0x518ca8);
-      for (let i = 0; i < normal.count; i++) {
-        const k = .23 + .77*Math.abs(normal.getY(i));
-        colors.push(color.r*k, color.g*k, color.b*k);
-      }
-      g.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+// Standard degree-zero Gaussian PLY plus byte colors for point viewers.
+// Capture the current world-space ellipsoids, including mid-diffusion.
+export function ply(frame) {
+  const fields = 'x y z nx ny nz f_dc_0 f_dc_1 f_dc_2 opacity scale_0 scale_1 scale_2 rot_0 rot_1 rot_2 rot_3'.split(' ');
+  const header = ['ply','format binary_little_endian 1.0','element vertex '+COUNT,
+    ...fields.map(key => 'property float '+key),
+    ...['red','green','blue'].map(key => 'property uchar '+key),'end_header',''].join('\n');
+  const data = new DataView(new ArrayBuffer(COUNT*(fields.length*4+3)));
+  let offset = 0;
+  for (let i = 0; i < frame.length; i += STRIDE) {
+    const axes = [4,8,12].map(j => frame.slice(i+j,i+j+3));
+    const scale = axes.map(v => Math.hypot(...v));
+    const basis = axes.map((v,j) => v.map(x => x/scale[j]));
+    const rgb = [frame[i+7],frame[i+11],frame[i+15]];
+    const dc = rgb.map(v => (v-.5)/.28209479177387814);
+    const alpha = Math.max(.000001,Math.abs(frame[i+3]));
+    for (const value of [frame[i],frame[i+1],frame[i+2], ...basis[2], ...dc,
+      Math.log(alpha/(1-alpha)), ...scale.map(Math.log), ...quaternion(...basis)]) {
+      data.setFloat32(offset,value,true);
+      offset += 4;
     }
-    group.add(new THREE.Mesh(g.applyMatrix4(part.matrixWorld)));
+    for (const v of rgb) data.setUint8(offset++,Math.round(255*v));
   }
-  const data = new PLYExporter().parse(group, undefined, {excludeAttributes: ['uv']});
+  return new Blob([header,data],{type:'application/octet-stream'});
+}
+
+export function exportPLY(frame) {
   const link = document.createElement('a');
-  link.href = URL.createObjectURL(new Blob([data], {type: 'application/octet-stream'}));
+  link.href = URL.createObjectURL(ply(frame));
   link.download = 'mirror-' + Date.now() + '.ply';
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 10000);

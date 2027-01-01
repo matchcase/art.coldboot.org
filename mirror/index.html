@@ -15,92 +15,72 @@
     <link rel="preload" as="font" type="font/woff2" href="../gazer/vendor/inter-latin-wght-normal.woff2" crossorigin>
     <link rel="stylesheet" href="../catalogue.css">
     <link rel="stylesheet" href="../room.css">
-    <style>
-      /* Pepper's Ghost: anything that is not hologram must be exactly #000 */
-      html, body { background: #000000; touch-action: none; }
-      #gl { position: fixed; inset: 0; width: 100%; height: 100%; display: block; background: #000000; cursor: grab; }
-      #gl:active { cursor: grabbing; }
-
-      .chrome { transition: opacity .16s ease-out, visibility 0s; }
-      body.pure-black .chrome { opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .16s ease-out, visibility 0s .16s; }
-      body.pure-black .chrome * { pointer-events: none; }
-      body.pure-black, body.pure-black #gl { cursor: none; background: #000000; }
-
-      #hud { right: var(--edge); top: calc(var(--edge) + var(--control) + 22px); width: 268px; padding: 10px 16px 14px; gap: 14px; }
-      #cam-preview { object-fit: cover; transform: scaleX(-1); }
-
-      @media (max-width: 759.98px) { #hud { width: 232px; padding: 6px 12px 12px; } }
-      @media (max-height: 620px) { #hud .help { display: none; } }
-      @media (max-height: 520px) { #hud .feed { display: none; } }
-    </style>
+    <link rel="stylesheet" href="mirror.css">
   </head>
   <body>
-    <canvas id="gl"></canvas>
+    <script>if (new URLSearchParams(location.search).get('still') === '1') document.body.classList.add('pure-black')</script>
+    <canvas id="gl" aria-label="A collective portrait in silver Gaussian splats. Drag to orbit."></canvas>
     <video id="webcam" playsinline muted autoplay></video>
 
-    <div class="topbar chrome">
+    <header class="topbar chrome">
       <div class="cluster">
         <a class="btn home" href="../"><i class="arrow back" aria-hidden="true">←</i><span>Gallery</span></a>
-        <span class="room">Mirror</span>
+        <h1 class="room">Mirror</h1>
       </div>
-      <div class="cluster panel">
-        <select id="mode-select" class="btn" aria-label="Projection mode">
-          <option value="orbit3d">Orbit 3D</option>
+      <div class="cluster">
+        <label for="mode-select">Projection</label>
+        <select id="mode-select" class="btn" aria-label="Projection">
+          <option value="orbit3d">Orbit</option>
           <option value="pyramid4">Four-sided</option>
           <option value="peppers_single">Single pane</option>
         </select>
-        <details class="menu" id="controls-menu">
-          <summary class="btn">Controls</summary>
-          <div class="sheet panel">
-            <button id="btn-capture" class="btn" type="button" data-key="Space" title="Remember the current face and dissolve into another">Dissolve / Morph</button>
-            <button id="btn-automorph" class="btn active" type="button">Auto-Morph: ON</button>
-            <hr>
-            <button id="btn-invert" class="btn" type="button" title="Turn the pyramid projection over, for a screen above the acrylic">Invert pyramid</button>
-            <button id="btn-clean" class="btn" type="button" data-key="H" title="Hide every control for projection">Clean Glass</button>
-            <hr>
-            <button id="btn-ply" class="btn" type="button" data-key="S" title="Save the current portrait as a colored mesh">Export .ply</button>
-            <button id="btn-hud" class="btn" type="button" data-key="Tab">Operator HUD</button>
-          </div>
-        </details>
+        <button id="btn-note" class="btn" aria-controls="note" aria-expanded="false">Note</button>
       </div>
-    </div>
+    </header>
 
-    <div id="hud" class="console panel chrome">
-      <dl>
-        <div><dt>Renderer</dt><dd>Three.js · WebGL2</dd></div>
-        <div><dt>Vertices / triangles</dt><dd id="hud-splats">-</dd></div>
-        <div><dt>Frames per second</dt><dd id="hud-fps">-</dd></div>
-        <div><dt>Tracking</dt><dd id="hud-track">Synthetic Gallery</dd></div>
-        <div><dt>Portraits held</dt><dd id="hud-mem">3</dd></div>
-        <div><dt>Transition</dt><dd id="hud-diff">IDLE</dd></div>
-      </dl>
-      <div id="hud-video-wrap" class="feed">
-        <canvas id="cam-preview" width="224" height="168"></canvas>
-        <canvas id="cam-overlay" width="224" height="168"></canvas>
+    <footer class="controls chrome">
+      <p class="status" id="status" role="status">Collective memory</p>
+      <div class="cluster">
+        <button id="btn-cam" class="btn" aria-pressed="false" title="Absorbed faces are saved on this device">Camera</button>
+        <button id="btn-capture" class="btn" title="Dissolve (Space)">Dissolve</button>
+        <button id="btn-clean" class="btn" title="Hide controls (H)">Hide</button>
+        <button id="btn-fs" class="btn">Fullscreen</button>
       </div>
-      <p class="help">Drag to orbit, scroll to zoom.<br><kbd>Space</kbd> morph &nbsp; <kbd>S</kbd> export &nbsp; <kbd>H</kbd> clean glass</p>
-    </div>
+    </footer>
 
-    <div class="controls chrome">
-      <div class="status" id="status" role="status">Loading the portrait gallery…</div>
-      <div class="cluster panel">
-        <button id="btn-cam" class="btn primary" type="button">Enable Webcam</button>
-        <button id="btn-fs" class="btn" type="button">Fullscreen</button>
+    <aside id="note" aria-labelledby="title" class="chrome" inert>
+      <div class="heading">
+        <span>Sarthak Shah</span>
+        <button id="btn-close" class="btn" aria-label="Close note">Close</button>
       </div>
-    </div>
-
-    <section class="placard chrome" id="welcome" aria-labelledby="welcome-title">
-      <span class="no">01</span>
-      <h1 id="welcome-title">Mirror</h1>
-      <p>A portrait follows your expression and changes as it encounters other faces.</p>
-      <p class="fine">Camera processing stays on this device.</p>
-      <div class="row">
-        <button id="welcome-cam" class="btn" type="button">Use camera</button>
-        <button id="welcome-demo" class="btn" type="button">Explore without camera</button>
+      <h2 id="title">Mirror</h2>
+      <p>A figure floats in glass, built from everyone who has stood before it. Cameras capture each visitor; for a moment, the figure returns their gaze and echoes their expression.</p>
+      <p>Then the portrait dissolves into Gaussian noise and reforms around what it has seen, folding each person’s features permanently into the collective sculpture. By observing it you alter what it becomes, and every visitor who follows meets a different reflection.</p>
+      <p class="fine">The Pepper’s Ghost installation reflects a 3D Gaussian splat portrait in glass. On a local GPU, <em>MirrorFlow</em>, a custom PyTorch model for continual learning and UV-Gaussian diffusion, creates cross-visitor chimeras from 25,600 surface Gaussians.</p>
+      <p class="fine">This browser edition uses WebGL2 for 3D Gaussian splats and MediaPipe to track 468 facial landmarks. With Camera on, each absorbed portrait is saved in IndexedDB on this device until you reset the gallery or clear site data. Camera images stay here.</p>
+      <div class="utilities">
+        <button id="btn-ply">Export .ply <span aria-hidden="true">↓</span></button>
+        <label>Invert pyramid<input id="btn-invert" type="checkbox"></label>
+        <label>Auto-dissolve<input id="btn-automorph" type="checkbox" checked></label>
+        <label>Show diagnostics<input id="btn-hud" type="checkbox"></label>
+        <div id="hud" hidden>
+          <dl>
+            <div><dt>Gaussians</dt><dd id="hud-splats"></dd></div>
+            <div><dt>Frames per second</dt><dd id="hud-fps"></dd></div>
+            <div><dt>Portraits</dt><dd id="hud-mem"></dd></div>
+            <div><dt>Camera</dt><dd id="hud-track">Off</dd></div>
+          </dl>
+          <canvas id="cam-preview" width="320" height="240" hidden></canvas>
+        </div>
+        <button id="btn-reset">Reset gallery memory</button>
+        <div id="confirm" hidden>
+          <p class="fine">Erase all saved visitors on this device and return to the three original portraits?</p>
+          <button class="btn" id="cancel">Cancel</button>
+          <button class="btn" id="erase">Erase portraits</button>
+        </div>
       </div>
-    </section>
-
+      <p class="keys">Space to dissolve · H to hide · Tap to restore</p>
+    </aside>
     <script type="module" src="mirror.js"></script>
-    <script type="module" src="../room.js"></script>
   </body>
 </html>

@@ -3,9 +3,9 @@
   <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="description" content="Interactive works by Sarthak Shah. Mirror, a portrait that follows your expression, and Gazer, a page that rewrites itself around the words you linger on.">
+    <meta name="description" content="Interactive works by Sarthak Shah. Mirror, a collective 3D Gaussian-splat portrait in glass, and Gazer, a text diffusion page reshaped by where you look.">
     <meta property="og:title" content="Interactive works by Sarthak Shah">
-    <meta property="og:description" content="Art that looks back. Two installations: Mirror and Gazer.">
+    <meta property="og:description" content="Art that looks back. Two installations exploring reciprocal identity: Mirror and Gazer.">
     <meta property="og:image" content="https://art.coldboot.org/img/pyramid-plate.webp">
     <meta property="og:url" content="https://art.coldboot.org">
     <meta property="og:type" content="website">
@@ -15,7 +15,6 @@
     <link rel="icon" type="image/png" href="favicon.png">
     <link rel="preload" as="font" type="font/woff2" href="gazer/vendor/inter-latin-wght-normal.woff2" crossorigin>
     <link rel="preload" as="font" type="font/woff2" href="gazer/vendor/newsreader-latin-wght-normal.woff2" crossorigin>
-    <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
     <link rel="stylesheet" href="catalogue.css">
     <link rel="stylesheet" href="styles.css">
   </head>
@@ -40,27 +39,27 @@
         <div class="works">
           <article class="work work-mirror">
             <div class="specimen" id="specimen-mirror">
-              <img src="img/mirror-still.webp" width="1200" height="840" alt="A cold, blue-white human face floating in darkness above shoulders drawn in fine cyan lines" fetchpriority="high">
+              <img src="img/mirror-still.webp" width="1200" height="840" alt="A monochrome silver-gelatin portrait formed from 3D Gaussian splats suspended in pure black" fetchpriority="high">
               <canvas id="preview-mirror" aria-hidden="true"></canvas>
             </div>
             <div class="caption">
               <span class="no">01</span>
               <h2>Mirror</h2>
-              <p>A portrait follows your expression, dissolves into light and returns with traces of other faces.</p>
+              <p>A 3D Gaussian-splat portrait suspended in glass. Cameras capture each visitor and fold their features permanently into the collective figure, so every encounter reshapes what the next person sees.</p>
               <a class="enter" href="mirror/">Enter Mirror <i class="arrow out" aria-hidden="true">↗</i></a>
             </div>
           </article>
 
           <article class="work work-gazer">
             <div class="specimen" id="specimen-gazer">
-              <!-- Typeset still. gallery.js sets the same passage live on top of it. -->
-              <p class="passage">Light bends quietly across the silvered glass <em>where</em> every <em>reflection</em> keeps a faint afterimage of the room. A narrow beam catches dust in the dark air and turns a pane of cold glass into a floating prism.</p>
+              <!-- Typeset still. gallery.js renders the live specimen above it. -->
+              <p class="passage">Between two stations, I saw a room in the <em>glass</em> of the train. A man sat at a table with a sheet of <em>paper</em> in his hands. Each time we passed a light, he turned the page. Beyond him the rain fell on a row of empty seats.</p>
               <canvas id="preview-gazer" aria-hidden="true"></canvas>
             </div>
             <div class="caption">
               <span class="no">02</span>
               <h2>Gazer</h2>
-              <p>The words you linger on remain. The rest of the page rewrites itself around them.</p>
+              <p>A text diffusion model fills the page. Words you linger on gain attention and remain anchored while a new pass rewrites the rest around them.</p>
               <a class="enter" href="gazer/">Enter Gazer <i class="arrow out" aria-hidden="true">↗</i></a>
             </div>
           </article>
@@ -106,7 +105,7 @@
 
             <div class="note">
               <h4>Mirror</h4>
-              <p>Set a clear acrylic pyramid point down on a tablet and the portrait lifts off the glass. A single sheet held at 45° works too. Tracking follows 468 points across the face, Three.js draws the holographic portrait, and any likeness can be kept as a colored <code>.ply</code> mesh.</p>
+              <p>Set a clear acrylic pyramid point down on a tablet, or a single sheet of glass at 45°, and the 3D Gaussian-splat portrait lifts off the screen. Cameras capture each viewer so the figure echoes their gaze before dissolving into Gaussian noise and folding their features permanently into the collective sculpture. On a local GPU, <em>MirrorFlow</em> trains continually on 25,600 UV-Gaussians; in the browser, WebGL2 renders 19,800 depth-sorted splats with on-device 468-point MediaPipe tracking and <code>.ply</code> export.</p>
               <p class="links">
                 <a href="mirror/?mode=pyramid4">Four-sided projection <i class="arrow out" aria-hidden="true">↗</i></a>
                 <a href="mirror/?mode=peppers_single">Single-pane projection <i class="arrow out" aria-hidden="true">↗</i></a>
@@ -115,9 +114,9 @@
 
             <div class="note">
               <h4>Gazer</h4>
-              <p>Up to four people can read together. Iris position and head pose are followed for each of them, and nine points calibrate the page to the screen. Clicking a word while looking at it refines the fit.</p>
+              <p>Both works explore reciprocal identity: by observing the model you alter what it produces, and what it returns shifts where your attention settles next. In Gazer, eye tracking holds watched words in place as context while unwatched text dissolves and regenerates around them. The full installation runs Cornell’s MDLM Diffusion Transformer in PyTorch with direct in-Transformer gaze bias; this browser edition runs quantized DistilBERT over eight parallel masked-diffusion rounds in WebGPU or WebAssembly, with on-device MediaPipe iris tracking and five-point calibration.</p>
               <p class="links">
-                <a href="gazer/?hud=1">Studio HUD <i class="arrow out" aria-hidden="true">↗</i></a>
+                <a href="gazer/">Enter Gazer <i class="arrow out" aria-hidden="true">↗</i></a>
               </p>
             </div>
           </div>
