@@ -1,5 +1,6 @@
 const MODEL = 'Xenova/distilbert-base-uncased';
-const STEPS = 8;
+const STEPS = 6;
+const WAVE_PACE_MS = 180;
 const grammar = new Set(('a an the my your his her its our their this that these those ' +
   'i you he she it we they me him us them who what which whose each every some all ' +
   'and or but if when while as at by for from after before between beyond with without ' +
@@ -19,9 +20,9 @@ function progress(event) {
   }
 }
 
-async function load(backend) {
+async function load(backend, dtype) {
   model = await Model.from_pretrained(MODEL, {
-    dtype: 'q8', device: backend, progress_callback: progress,
+    dtype, device: backend, progress_callback: progress,
   });
   device = backend;
   post('ready', { device: device === 'webgpu' ? 'WebGPU' : 'WASM' });
@@ -32,7 +33,9 @@ async function init() {
   const { env, AutoTokenizer, AutoModelForMaskedLM } = library;
   env.allowLocalModels = false;
   env.useBrowserCache = 'caches' in self;
-  env.backends.onnx.wasm.numThreads = 1;
+  env.backends.onnx.wasm.numThreads = self.crossOriginIsolated
+    ? Math.min(4, navigator.hardwareConcurrency || 2)
+    : 1;
   Model = AutoModelForMaskedLM;
   tokenizer = await AutoTokenizer.from_pretrained(MODEL);
   vocabulary = tokenizer.model.vocab;
@@ -40,24 +43,26 @@ async function init() {
 
   const adapter = await navigator.gpu?.requestAdapter().catch(() => null);
   if (adapter && !adapter.isFallbackAdapter && !adapter.info?.isFallbackAdapter) {
-    try {
-      await load('webgpu');
-      return;
-    } catch (error) {
-      console.warn('WebGPU unavailable, trying WebAssembly.', error);
+    for (const dtype of ['fp16', 'q4f16']) {
+      try {
+        await load('webgpu', dtype);
+        return;
+      } catch (error) {
+        console.warn(`WebGPU (${dtype}) unavailable, trying fallback.`, error);
+      }
     }
   }
-  await load('wasm');
+  await load('wasm', 'q8');
 }
 
 async function forward(inputs) {
   try {
     return await model(inputs);
   } catch (error) {
-    // Some adapters create a session but cannot execute quantized operators.
+    // Some adapters create a session but cannot execute all ops.
     if (device !== 'webgpu') throw error;
     await model.dispose().catch(() => {});
-    await load('wasm');
+    await load('wasm', 'q8');
     return model(inputs);
   }
 }
@@ -140,7 +145,7 @@ async function rewrite({ id, passage, heat }) {
   });
   const anchors = selectAnchors(words, heat);
   // Grammatical glue is independent of the attention budget. The minimum
-  // mask count keeps all eight calls meaningful even after many rewrites.
+  // mask count keeps all six calls meaningful even after many rewrites.
   const free = words.map((_, i) => i).filter(i => !anchors.has(i));
   const masked = new Set(free.filter(i => !grammar.has(words[i].key)));
   for (const i of free) {
@@ -191,7 +196,7 @@ async function rewrite({ id, passage, heat }) {
     }
     pending = ranked.slice(count).map(({ index, offset }) => ({ index, offset }));
     // On fast devices leave enough time for the previous wave to resolve.
-    await new Promise(resolve => setTimeout(resolve, Math.max(0, 420 - (performance.now() - start))));
+    await new Promise(resolve => setTimeout(resolve, Math.max(0, WAVE_PACE_MS - (performance.now() - start))));
     if (active !== id) return;
     post('wave', { id, changes, step, done: !pending.length });
   }

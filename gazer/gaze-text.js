@@ -47,7 +47,7 @@ function updateStatus() {
   if (performance.now() < messageUntil) status = message;
   else if (failed) status = 'Neural model unavailable offline';
   else if (!device) {
-    status = 'Loading DistilBERT (q8, cached locally)' + (percent == null ? '' : ' · ' + percent + '%');
+    status = 'Loading DistilBERT (cached locally)' + (percent == null ? '' : ' · ' + percent + '%');
   } else {
     const hint = rewrite ? 'rewriting' : scan ? (faces.length ? 'look at the point' : 'waiting for a face') :
       camera && !faces.length ? 'waiting for a face' :

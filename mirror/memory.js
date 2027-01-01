@@ -1,4 +1,4 @@
-import {SIZE} from './canonical.js';
+import {SIZE, exposure} from './canonical.js';
 
 async function pixels(path) {
   const image = new Image();
@@ -15,11 +15,13 @@ export function gallery() {
     const [rgb, relief, shape] = await Promise.all([
       pixels(path + '.webp'), pixels(path + '.png'), fetch(path + '.json').then(r => r.json())
     ]);
-    const photo = new Uint8Array(SIZE*SIZE);
-    for (let i = 0; i < photo.length; i++) {
-      photo[i] = (54*rgb[4*i]+183*rgb[4*i+1]+19*rgb[4*i+2]) >> 8;
+    const photo = new Uint8Array(SIZE*SIZE*3);
+    for (let p = 0, i = 0; p < photo.length; p += 3, i += 4) {
+      photo[p] = rgb[i];
+      photo[p+1] = rgb[i+1];
+      photo[p+2] = rgb[i+2];
     }
-    return {photo, relief, shape:Float32Array.from(shape)};
+    return {photo, gains:exposure(photo), relief, shape:Float32Array.from(shape)};
   }));
 }
 
@@ -27,9 +29,17 @@ export function gallery() {
 // each synthesis, even after years of visitors on a single installation.
 function openStore() {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open('mirror-gallery', 1);
-    request.onupgradeneeded = () => request.result.createObjectStore('portraits', {autoIncrement:true});
-    request.onsuccess = () => resolve(request.result);
+    const request = indexedDB.open('mirror-gallery', 2);
+    request.onupgradeneeded = ({oldVersion}) => {
+      // Version 1 contained irreversible single-channel captures.
+      if (oldVersion === 1) request.result.deleteObjectStore('portraits');
+      request.result.createObjectStore('portraits', {autoIncrement:true});
+    };
+    request.onsuccess = () => {
+      const db = request.result;
+      db.onversionchange = () => db.close();
+      resolve(db);
+    };
     request.onerror = () => reject(request.error);
   });
 }
@@ -59,8 +69,8 @@ export class Memory {
   get count() {
     return this.seeds.length + this.keys.length + this.temporary.length;
   }
-  async save({photo, shape, weights}) {
-    const record = {photo, shape, weights};
+  async save({photo, gains = exposure(photo), shape, weights}) {
+    const record = {photo, gains, shape, weights};
     try {
       this.keys.push(await this.transaction('add', record));
     } catch {

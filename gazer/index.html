@@ -37,7 +37,7 @@
     </div>
 
     <footer class="controls">
-      <div class="status" role="status"><span id="status">Loading DistilBERT (q8, cached locally)</span>
+      <div class="status" role="status"><span id="status">Loading DistilBERT (cached locally)</span>
         <button id="retry" hidden>Retry</button>
       </div>
       <div class="cluster">
@@ -58,7 +58,7 @@
       <p class="label">By watching the page you change what it writes, and what it writes back redirects where you look next.</p>
       <p>Rest your gaze, a pointer, or a finger on a word to hold it in place. After fourteen seconds of reading, the unwatched words dissolve and a new diffusion pass rewrites the passage around what you kept. Press Space to begin sooner.</p>
       <p>In the installation, Cornell’s MDLM Diffusion Transformer runs on a GPU in PyTorch, raising attention directly on watched words between diffusion passes.</p>
-      <p>In this browser, the words you linger on remain anchored as context while a quantized DistilBERT model denoises the masked passage in parallel over eight rounds of masked text diffusion, using WebGPU or WebAssembly.</p>
+      <p>In this browser, the words you linger on remain anchored as context while a quantized DistilBERT model denoises the masked passage in parallel over six rounds of masked text diffusion, using WebGPU or WebAssembly.</p>
       <p>MediaPipe tracks your irises on this device. Camera images stay here. Press C for five points of calibration, or click words as you read to refine the fit.</p>
       <div class="settings">
         <label>Pause auto-rewrite<input id="pause" type="checkbox"></label>

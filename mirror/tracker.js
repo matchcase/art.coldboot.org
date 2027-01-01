@@ -1,6 +1,6 @@
 // Classic worker: the MediaPipe WASM loader uses importScripts. Both tracking
 // and UV rasterization run off the animation thread, with one frame in flight.
-let camera, tracker, delegate, atlas, face, fit, create;
+let camera, tracker, delegate, atlas, face, fit, exposure, create;
 
 async function initialize() {
   const [vision, canonical] = await Promise.all([
@@ -11,6 +11,7 @@ async function initialize() {
     'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.18/wasm');
   face = await canonical.loadFace();
   fit = canonical.fit;
+  exposure = canonical.exposure;
   atlas = new canonical.Atlas(face);
   const modelAssetPath = new URL('../assets/models/face_landmarker.task', self.location.href).href;
   create = async type => {
@@ -55,7 +56,7 @@ self.onmessage = async ({data: {frame, time}}) => {
     const positions = fit(face, points, matrix, frame.width / frame.height);
     const weights = Object.fromEntries(result.faceBlendshapes[0].categories.map(c => [c.categoryName, c.score]));
     const photo = atlas.bake(camera.getImageData(0, 0, frame.width, frame.height), points);
-    postMessage({photo, shape:positions, weights, matrix, delegate}, [photo.buffer, positions.buffer]);
+    postMessage({photo, gains:exposure(photo), shape:positions, weights, matrix, delegate}, [photo.buffer, positions.buffer]);
   } catch (error) {
     postMessage({error: error.message || String(error)});
   } finally {

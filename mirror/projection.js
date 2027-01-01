@@ -9,7 +9,7 @@ layout(location=3) in vec4 axisZ;
 uniform vec3 right, up, eye;
 uniform vec2 resolution, origin;
 uniform mat2 pane;
-uniform float scale, energy, facing;
+uniform float scale, energy, forward;
 out vec2 local;
 out vec4 color;
 
@@ -23,11 +23,23 @@ void main() {
   float t = b/s;
   float h = sqrt(max(.01,c+.21-t*t));
   float opacity = abs(mean.w)*sqrt(max(0.,a*c-b*b))/(s*h);
+  vec3 rgb = vec3(axisX.w,axisY.w,axisZ.w);
+  float side = (1.-smoothstep(.3,.82,abs(forward)))*(1.-energy);
   if (mean.w > 0.) {
     float front = smoothstep(-.32,.11,dot(eye,normalize(axisZ.xyz)));
+    float facing = clamp((forward+.81)*2.6,0.,1.);
     opacity *= mix(front*facing,1.,energy);
+    // A grazing view sees mostly the shaded outer cheek.
+    rgb += .42*side*rgb*(1.-rgb);
+  } else {
+    // The rear view is entirely translucent locks and neck. Catch the
+    // back light on these fibers as they turn away from the face.
+    float back = smoothstep(.25,.96,-forward)*(1.-energy);
+    float light = max(.64*side,back);
+    opacity = min(.98,opacity*(1.+3.*light));
+    rgb += (1.-rgb)*vec3(.84,.69,.54)*light;
   }
-  color = vec4(axisX.w,axisY.w,axisZ.w,opacity);
+  color = vec4(rgb,opacity);
   vec3 p = mean.xyz + vec3(0.,2.35,0.);
   vec2 center = vec2(dot(p,right),dot(p,up))*scale;
   local = vec2(float(gl_VertexID & 1),float(gl_VertexID >> 1))*6.-3.;
@@ -78,7 +90,7 @@ export class Projection {
     if (!gl.getProgramParameter(program,gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
     gl.useProgram(program);
     this.u = {};
-    for (const key of ['right','up','eye','resolution','origin','pane','scale','energy','halfPane','facing']) {
+    for (const key of ['right','up','eye','resolution','origin','pane','scale','energy','halfPane','forward']) {
       this.u[key] = gl.getUniformLocation(program,key);
     }
     this.sorted = new Float32Array(COUNT*STRIDE);
@@ -171,7 +183,7 @@ export class Projection {
       const s = Math.sin(yaw), c = Math.cos(yaw), a = Math.sin(pitch), b = Math.cos(pitch);
       // Keep the underside of the nose from shining through the hair.
       const forward = Math.cos(pose.pitch)*Math.cos(yaw-pose.yaw)*b - a*Math.sin(pose.pitch);
-      gl.uniform1f(u.facing,Math.min(1,Math.max(0,(forward+.81)*2.6)));
+      gl.uniform1f(u.forward,forward);
       this.sort(frame,s*b,a,c*b);
       gl.bufferSubData(gl.ARRAY_BUFFER,0,this.sorted);
       gl.uniform3f(u.eye,s*b,a,c*b);

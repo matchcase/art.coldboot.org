@@ -31,9 +31,10 @@ export function ply(frame) {
     const axes = [4,8,12].map(j => frame.slice(i+j,i+j+3));
     const scale = axes.map(v => Math.hypot(...v));
     const basis = axes.map((v,j) => v.map(x => x/scale[j]));
-    const rgb = [frame[i+7],frame[i+11],frame[i+15]];
+    // Keep the SH coefficients and RGB bytes in the same display gamut.
+    const rgb = [7,11,15].map(j => Math.max(0,Math.min(1,frame[i+j])));
     const dc = rgb.map(v => (v-.5)/.28209479177387814);
-    const alpha = Math.max(.000001,Math.abs(frame[i+3]));
+    const alpha = Math.max(.000001,Math.min(.999999,Math.abs(frame[i+3])));
     for (const value of [frame[i],frame[i+1],frame[i+2], ...basis[2], ...dc,
       Math.log(alpha/(1-alpha)), ...scale.map(Math.log), ...quaternion(...basis)]) {
       data.setFloat32(offset,value,true);

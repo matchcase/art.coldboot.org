@@ -96,15 +96,35 @@ export class Atlas {
 
   bake({data, width, height}, points) {
     const {pixels, corners, weights} = this;
-    const atlas = new Uint8Array(SIZE*SIZE);
+    const atlas = new Uint8Array(SIZE*SIZE*3);
     for (let i = 0, k = 0; i < pixels.length; i++, k += 3) {
       const a = points[corners[k]], b = points[corners[k+1]], c = points[corners[k+2]];
       const x = Math.floor(width*(a.x*weights[k]+b.x*weights[k+1]+c.x*weights[k+2]));
       const y = Math.floor(height*(a.y*weights[k]+b.y*weights[k+1]+c.y*weights[k+2]));
       if (x < 0 || y < 0 || x >= width || y >= height) continue;
       const p = 4*(y*width+x);
-      atlas[pixels[i]] = (54*data[p]+183*data[p+1]+19*data[p+2]) >> 8;
+      const dst = pixels[i]*3;
+      atlas[dst] = data[p];
+      atlas[dst+1] = data[p+1];
+      atlas[dst+2] = data[p+2];
     }
     return atlas;
   }
+}
+
+// Meter the two halves of the UV face, excluding empty camera samples.
+// Store gains alongside the original RGB so bright channels retain headroom
+// until after donor blending and studio lighting.
+export function exposure(photo) {
+  const mean = [0,0], count = [0,0];
+  for (let y = 117; y < 400; y += 5) for (let x = 126; x < 386; x += 5) {
+    const k = (y*SIZE+x)*3, side = x < SIZE/2 ? 0 : 1;
+    const luma = .2126*photo[k]+.7152*photo[k+1]+.0722*photo[k+2];
+    if (luma < 2) continue;
+    mean[side] += luma;
+    count[side]++;
+  }
+  for (let i = 0; i < 2; i++) mean[i] /= Math.max(1,count[i]);
+  const center = (mean[0]+mean[1])*.5;
+  return mean.map(level => Math.min(3.6, 150/Math.max(1,.58*center+.42*level)));
 }
