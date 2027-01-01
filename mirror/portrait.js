@@ -3,6 +3,8 @@ import {SIZE} from './canonical.js';
 const SURFACE = 13700;
 export const COUNT = 19800;
 export const STRIDE = 16;
+export const REST_POSE = {yaw:-.04, pitch:-.02, roll:0};
+export const DISSOLVE_SECONDS = 7.2;
 const TAU = 2*Math.PI;
 const {sin, cos, sqrt, abs, exp, max, min} = Math;
 const clamp = x => min(1, max(0, x));
@@ -275,10 +277,11 @@ export class Portrait {
     return data;
   }
 
-  update(from, to, phase, pose, breath) {
+  update(from, to, phase, pose) {
     const out = this.frame;
-    const blend = smooth(.29,.71,phase);
+    const blend = smooth(.18,.82,phase);
     const energy = sin(Math.PI*phase)**2;
+    const broadening = 1+.85*energy;
     const {yaw,pitch,roll} = pose;
     const cy = cos(yaw), sy = sin(yaw), cp = cos(pitch), sp = sin(pitch);
     const cr = cos(roll), sr = sin(roll);
@@ -321,29 +324,17 @@ export class Portrait {
         alpha = min(.98,alpha*1.88);
       }
 
-      const size = 1-.57*p.fleck*(i < SURFACE ? energy : 1);
+      // Fixed offsets in glass space let the grains retrace their paths.
+      // Keep the fine strands at the silhouette distinct even out of focus.
+      const size = i < SURFACE ? broadening : broadening*(1-.57*p.fleck);
       sx *= size; syWidth *= size; sz *= size;
-      // Stationary Gaussian variates keep trajectories continuous. An
-      // incompressible curl field bends their paths as variance grows.
-      if (energy > 0) {
-        const a = phase*4;
-        const u = y*.36+a, v = z*.38-a, w = x*.38+a;
-        x += energy*(5.6*p.dx + 1.8*(sin(v)+cos(u)) + .15*x);
-        y += energy*(4.6*p.dy + 1.8*(sin(w)+cos(v)) + .09*y);
-        z += energy*(6.1*p.dz + 1.8*(sin(u)+cos(w)));
-        const broadening = 1+energy*(.13+.14*p.spark);
-        sx *= broadening; syWidth *= broadening; sz *= 1+energy*.95;
-        angle += energy*p.spin*.45;
-        alpha *= 1-energy*(.58-.42*p.fleck);
-        light *= 1+energy*(.25+.35*p.fleck);
-        gloss += energy*(.045+.27*p.fleck);
-      }
+      alpha *= 1-.38*energy;
+      if (i >= SURFACE) alpha /= broadening;
 
       const head = i < SURFACE+4750;
-      const lift = head ? .14 : .23;
-      out[k] = head ? xx*x+xy*y+xz*z : x;
-      out[k+1] = (head ? yx*x+yy*y+yz*z : y) + lift*breath;
-      out[k+2] = head ? zx*x+zy*y+zz*z : z;
+      out[k] = (head ? xx*x+xy*y+xz*z : x) + energy*.50*p.dx;
+      out[k+1] = (head ? yx*x+yy*y+yz*z : y) + energy*.38*p.dy;
+      out[k+2] = (head ? zx*x+zy*y+zz*z : z) + energy*.55*p.dz;
       // Negative encodes a two-sided volume sample for the renderer.
       out[k+3] = i < SURFACE ? alpha : -alpha;
 

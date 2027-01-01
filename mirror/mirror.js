@@ -1,6 +1,6 @@
 import {loadFace} from './canonical.js';
 import {Memory, gallery} from './memory.js';
-import {Portrait, COUNT} from './portrait.js';
+import {Portrait, COUNT, REST_POSE, DISSOLVE_SECONDS} from './portrait.js';
 import {Projection} from './projection.js';
 import {exportPLY} from './export.js';
 
@@ -8,7 +8,7 @@ const $ = id => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const still = params.get('still') === '1';
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const hero = {yaw:-.23, pitch:-.045, roll:.035};
+const IDLE_MS = 45000;
 const status = text => { if ($('status').textContent !== text) $('status').textContent = text; };
 
 class Mirror {
@@ -20,7 +20,7 @@ class Mirror {
     this.projection = new Projection($('gl'),params);
     this.turn = 0;
     this.collective = this.portrait.synthesize(await this.memory.contributors(this.turn));
-    this.pose = {...hero};
+    this.pose = {...REST_POSE};
     this.session = 0;
     this.fps = 0;
     this.last = this.settled = performance.now();
@@ -242,7 +242,7 @@ class Mirror {
       this.message = null;
       $('hud-track').textContent = '468 · '+delegate;
     } else {
-      for (let i = 0; i < shape.length; i++) shape[i] = .65*shape[i]+.35*this.live.shape[i];
+      for (let i = 0; i < shape.length; i++) shape[i] = .3*shape[i]+.7*this.live.shape[i];
     }
     this.lastSeen = performance.now();
     data.pose = {
@@ -260,16 +260,20 @@ class Mirror {
     this.last = now;
     this.fps += (1/dt-this.fps)*(1-Math.exp(-3*dt));
     this.sample(now);
-    const time = still || reduced ? 0 : now/1000;
-    const target = this.live && !this.absorbed ? this.live.pose : {
-      yaw:hero.yaw+.095*Math.sin(time*.32),
-      pitch:hero.pitch+.025*Math.sin(time*.5),
-      roll:hero.roll+.015*Math.sin(time*.26)
-    };
-    for (const key in target) this.pose[key] += (target[key]-this.pose[key])*(1-Math.exp(-10*dt));
+    const target = this.live && !this.absorbed ? this.live.pose : REST_POSE;
+    const follow = 1-Math.exp(-2.6*Math.min(dt,.1));
+    let moving = false;
+    for (const key in target) {
+      const delta = target[key]-this.pose[key];
+      if (Math.abs(delta) < .0001) this.pose[key] = target[key];
+      else {
+        this.pose[key] += delta*follow;
+        moving = true;
+      }
+    }
     if (this.transition) {
       this.transition.elapsed += Math.min(dt,.25);
-      if (this.transition.elapsed >= 5.8) {
+      if (this.transition.elapsed >= DISSOLVE_SECONDS) {
         this.collective = this.transition.to;
         this.transition = null;
         this.settled = now;
@@ -277,19 +281,18 @@ class Mirror {
       }
     }
     const idle = now-this.settled;
-    const due = this.live ? !this.absorbed && idle > 9000 : !this.worker && idle > 22000;
+    const due = this.live ? !this.absorbed && idle > 9000 : !this.worker && idle >= IDLE_MS;
     if (due && !this.starting && $('btn-automorph').checked) this.dissolve();
-    // A fixed still only needs a draw after input or resize.
-    if ((still || reduced) && !this.live && !this.transition && !this.projection.dirty) {
-      requestAnimationFrame(t => this.tick(t));
-      return;
+    // Leave the settled image on the glass, including the last frame
+    // after a dissolve or the return from a tracked pose.
+    const changing = moving || this.transition || (this.live && !this.absorbed);
+    if (changing || this.projection.dirty) {
+      this.projection.dirty = !!changing;
+      const active = this.source || this.active;
+      const {from = active,to = active,elapsed = 0} = this.transition || {};
+      const energy = this.portrait.update(from,to,elapsed/DISSOLVE_SECONDS,this.pose);
+      this.projection.draw(this.portrait.frame,energy,this.pose);
     }
-    this.projection.dirty = !!(this.transition || this.live);
-    if ((still || reduced) && !this.live) Object.assign(this.pose,hero);
-    const active = this.source || this.active;
-    const {from = active,to = active,elapsed = 0} = this.transition || {};
-    const energy = this.portrait.update(from,to,elapsed/5.8,this.pose,Math.sin(time*1.15));
-    this.projection.draw(this.portrait.frame,energy,this.pose);
     if (!$('hud').hidden) $('hud-fps').textContent = this.fps.toFixed(1);
     requestAnimationFrame(t => this.tick(t));
   }

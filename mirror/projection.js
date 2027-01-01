@@ -9,7 +9,7 @@ layout(location=3) in vec4 axisZ;
 uniform vec3 right, up, eye;
 uniform vec2 resolution, origin;
 uniform mat2 pane;
-uniform float scale, energy, forward;
+uniform float scale, forward;
 out vec2 local;
 out vec4 color;
 
@@ -24,17 +24,17 @@ void main() {
   float h = sqrt(max(.01,c+.21-t*t));
   float opacity = abs(mean.w)*sqrt(max(0.,a*c-b*b))/(s*h);
   vec3 rgb = vec3(axisX.w,axisY.w,axisZ.w);
-  float side = (1.-smoothstep(.3,.82,abs(forward)))*(1.-energy);
+  float side = 1.-smoothstep(.3,.82,abs(forward));
   if (mean.w > 0.) {
     float front = smoothstep(-.32,.11,dot(eye,normalize(axisZ.xyz)));
     float facing = clamp((forward+.81)*2.6,0.,1.);
-    opacity *= mix(front*facing,1.,energy);
+    opacity *= front*facing;
     // A grazing view sees mostly the shaded outer cheek.
     rgb += .42*side*rgb*(1.-rgb);
   } else {
     // The rear view is entirely translucent locks and neck. Catch the
     // back light on these fibers as they turn away from the face.
-    float back = smoothstep(.25,.96,-forward)*(1.-energy);
+    float back = smoothstep(.25,.96,-forward);
     float light = max(.64*side,back);
     opacity = min(.98,opacity*(1.+3.*light));
     rgb += (1.-rgb)*vec3(.84,.69,.54)*light;
@@ -90,7 +90,7 @@ export class Projection {
     if (!gl.getProgramParameter(program,gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
     gl.useProgram(program);
     this.u = {};
-    for (const key of ['right','up','eye','resolution','origin','pane','scale','energy','halfPane','forward']) {
+    for (const key of ['right','up','eye','resolution','origin','pane','scale','halfPane','forward']) {
       this.u[key] = gl.getUniformLocation(program,key);
     }
     this.sorted = new Float32Array(COUNT*STRIDE);
@@ -175,9 +175,12 @@ export class Projection {
     const gap = .13*half, pane = .92*(half-gap)/2;
     const radius = pane+gap;
     const span = pyramid ? 2*pane : Math.min(height,width*1.24);
+    // Soften the last traces of grain in the eyes after compositing.
+    // The optical blur follows the size of one pane, with fixed framing.
+    const blur = .006*span*energy/Math.min(devicePixelRatio,2);
+    gl.canvas.style.filter = blur ? `blur(${blur}px)` : '';
     gl.uniform1f(u.halfPane,pyramid ? pane : 0);
-    gl.uniform1f(u.scale,span/(34+energy*11)*(orbit ? this.zoom : 1));
-    gl.uniform1f(u.energy,energy);
+    gl.uniform1f(u.scale,span/34*(orbit ? this.zoom : 1));
     for (let i = 0; i < (pyramid ? 4 : 1); i++) {
       const yaw = orbit ? this.yaw : i*Math.PI/2, pitch = orbit ? this.pitch : 0;
       const s = Math.sin(yaw), c = Math.cos(yaw), a = Math.sin(pitch), b = Math.cos(pitch);

@@ -49,10 +49,38 @@ function exhibit(element, draw) {
 
 /* ---------------------------------------------------------------- Mirror */
 
-const MORPH = 5.8;
-const FIRST_REST = 11;
-const REST = 20;
-const HERO = { yaw: -0.23, pitch: -0.045, roll: 0.035 };
+const FIRST_REST = 24;
+const REST = 38;
+
+// The catalogue can be served with the earlier installation modules.
+// Use their still renderer only, applying the same diffusion in glass space.
+function catalogueDissolve(portrait, stride) {
+  let surface;
+  return (from, to, phase, pose) => {
+    if (!phase) return portrait.update(from, from, 0, pose, 0);
+    surface ??= new Float32Array(from.length);
+    const blend = smooth(0.18, 0.82, phase);
+    for (let i = 0; i < surface.length; i++) surface[i] = mix(from[i], to[i], blend);
+    portrait.update(surface, surface, 0, pose, 0);
+    const { frame, points } = portrait;
+    const energy = Math.sin(Math.PI * phase) ** 2;
+    const width = 1 + 0.85 * energy;
+    for (let i = 0, k = 0; i < points.length; i++, k += stride) {
+      const p = points[i];
+      frame[k] += energy * 0.50 * p.dx;
+      frame[k + 1] += energy * 0.38 * p.dy;
+      frame[k + 2] += energy * 0.55 * p.dz;
+      frame[k + 3] *= (1 - 0.38 * energy) / (frame[k + 3] < 0 ? width : 1);
+      // Axis vectors occupy xyz, with RGB in the three w components.
+      for (let j = k + 4; j < k + stride; j += 4) {
+        frame[j] *= width;
+        frame[j + 1] *= width;
+        frame[j + 2] *= width;
+      }
+    }
+    return energy;
+  };
+}
 
 function hasWebGL2() {
   const gl = document.createElement('canvas').getContext('webgl2');
@@ -62,7 +90,7 @@ function hasWebGL2() {
 
 async function mirror(root) {
   if (!hasWebGL2()) return;
-  const [{ loadFace }, { Memory, gallery }, { Portrait }, { Projection }] = await Promise.all([
+  const [{ loadFace }, { Memory, gallery }, { Portrait, STRIDE, REST_POSE, DISSOLVE_SECONDS }, { Projection }] = await Promise.all([
     import('./mirror/canonical.js'),
     import('./mirror/memory.js'),
     import('./mirror/portrait.js'),
@@ -80,14 +108,20 @@ async function mirror(root) {
   let target = null;
   let pending = false;
 
-  const pointer = { x: 0, y: 0, until: 0 };
-  const follow = e => {
-    pointer.x = e.clientX;
-    pointer.y = e.clientY;
-    pointer.until = performance.now() + 5000;
-  };
-  addEventListener('pointermove', follow, { passive: true });
-  addEventListener('pointerdown', follow, { passive: true });
+  const hero = REST_POSE ?? { yaw: -0.04, pitch: -0.02, roll: 0 };
+  const duration = DISSOLVE_SECONDS ?? 7.2;
+  const update = DISSOLVE_SECONDS ? portrait.update.bind(portrait) : catalogueDissolve(portrait, STRIDE);
+  const pose = { ...hero };
+  const pointer = { yaw: 0, pitch: 0 };
+  root.addEventListener('pointermove', e => {
+    if (motion.matches || e.pointerType === 'touch') return;
+    const box = root.getBoundingClientRect();
+    pointer.yaw = -0.04 * clamp(2 * (e.clientX - box.left) / box.width - 1, -1, 1);
+    pointer.pitch = 0.02 * clamp(2 * (e.clientY - box.top) / box.height - 1, -1, 1);
+  }, { passive: true });
+  const release = () => { pointer.yaw = pointer.pitch = 0; };
+  root.addEventListener('pointerleave', release);
+  root.addEventListener('pointercancel', release);
 
   let width = 0;
   let height = 0;
@@ -108,9 +142,7 @@ async function mirror(root) {
     root.classList.add('live');
   });
 
-  let clock = 0;
-  const pose = { ...HERO };
-  let rest = REST - FIRST_REST;
+  let rest = FIRST_REST;
   let elapsed = 0;
 
   async function nextChimera() {
@@ -129,45 +161,38 @@ async function mirror(root) {
   exhibit(root, dt => {
     resize();
     if (!width || !height) return;
-    const calm = motion.matches;
+    if (motion.matches) release();
+    const yaw = hero.yaw + pointer.yaw;
+    const pitch = hero.pitch + pointer.pitch;
+    const delta = Math.abs(yaw - pose.yaw) + Math.abs(pitch - pose.pitch);
+    const k = motion.matches || delta < 0.0001 ? 1 : ease(0.7, dt);
+    pose.yaw += (yaw - pose.yaw) * k;
+    pose.pitch += (pitch - pose.pitch) * k;
 
-    let toYaw = HERO.yaw + (calm ? 0 : 0.11 * Math.sin(clock * 0.34));
-    let toPitch = HERO.pitch + (calm ? 0 : 0.03 * Math.sin(clock * 0.48));
-    const toRoll = HERO.roll + (calm ? 0 : 0.015 * Math.sin(clock * 0.25));
-    const led = performance.now() < pointer.until;
-    if (led) {
-      const box = canvas.getBoundingClientRect();
-      toYaw = -0.44 * clamp((pointer.x - box.left - box.width / 2) / (innerWidth * 0.45), -1, 1);
-      toPitch = 0.22 * clamp((pointer.y - box.top - box.height * 0.44) / (innerHeight * 0.55), -1, 1);
-    }
-
-    const k = ease(led ? 3.2 : 1.4, dt);
-    const delta = Math.abs(toYaw - pose.yaw) + Math.abs(toPitch - pose.pitch);
-    if (calm && !dirty && !target && delta < 0.001) return;
-
-    pose.yaw += (toYaw - pose.yaw) * k;
-    pose.pitch += (toPitch - pose.pitch) * k;
-    pose.roll += (toRoll - pose.roll) * k;
-
-    if (!calm) {
-      clock += dt;
-      if (target) {
-        elapsed += dt;
-        if (elapsed >= MORPH) {
-          active = target;
-          target = null;
-          rest = 0;
-        }
-      } else {
-        rest += dt;
-        if (rest >= REST) nextChimera();
+    if (target) {
+      elapsed += dt;
+      if (elapsed >= duration || motion.matches) {
+        active = target;
+        target = null;
+        rest = REST;
       }
+    } else {
+      if (!motion.matches) {
+        rest -= dt;
+        if (rest <= 0) nextChimera();
+      }
+      if (!dirty && !delta) return;
     }
 
-    const phase = target ? clamp(elapsed / MORPH, 0, 1) : 0;
-    const breath = calm ? 0 : Math.sin(clock * 1.15);
-    const energy = portrait.update(active, target || active, phase, pose, breath);
-    projection.draw(portrait.frame, energy, pose);
+    const phase = target ? elapsed / duration : 0;
+    const energy = update(active, target || active, phase, pose);
+    if (!DISSOLVE_SECONDS) {
+      // Older projections use energy to zoom out. Keep the scale fixed
+      // and apply the final optical softness here instead.
+      const blur = 0.006 * Math.min(height, width * 1.24) * energy;
+      canvas.style.filter = blur ? `blur(${blur}px)` : '';
+    }
+    projection.draw(portrait.frame, DISSOLVE_SECONDS ? energy : 0, pose);
     if (dirty) {
       dirty = false;
       root.classList.add('live');
