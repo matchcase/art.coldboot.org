@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
-    <meta name="description" content="Mirror. An interactive holographic portrait that follows your expression and changes as it encounters other faces.">
+    <meta name="description" content="Mirror. An interactive holographic portrait that follows your gaze and slowly gathers the features of its viewers.">
     <meta property="og:title" content="Mirror">
     <meta property="og:description" content="An interactive holographic portrait by Sarthak Shah.">
     <meta property="og:image" content="https://art.coldboot.org/img/mirror-still.webp">
@@ -15,11 +15,11 @@
     <link rel="preload" as="font" type="font/woff2" href="../gazer/vendor/inter-latin-wght-normal.woff2" crossorigin>
     <link rel="stylesheet" href="../catalogue.css">
     <link rel="stylesheet" href="../room.css">
-    <link rel="stylesheet" href="mirror.css">
+    <link rel="stylesheet" href="mirror.css?v=3">
   </head>
   <body>
     <script>if (new URLSearchParams(location.search).get('still') === '1') document.body.classList.add('pure-black')</script>
-    <canvas id="gl" aria-label="A collective portrait in 3D Gaussian splats. Drag to orbit."></canvas>
+    <canvas tabindex="-1" id="gl" aria-label="A collective portrait suspended in a glass column. Drag to orbit."></canvas>
     <video id="webcam" playsinline muted autoplay></video>
 
     <header class="topbar chrome">
@@ -42,7 +42,6 @@
       <p class="status" id="status" role="status">Collective memory</p>
       <div class="cluster">
         <button id="btn-cam" class="btn" aria-pressed="false" title="Absorbed faces are saved on this device">Camera</button>
-        <button id="btn-capture" class="btn" title="Dissolve (Space)">Dissolve</button>
         <button id="btn-clean" class="btn" title="Hide controls (H)">Hide</button>
         <button id="btn-fs" class="btn">Fullscreen</button>
       </div>
@@ -54,18 +53,18 @@
         <button id="btn-close" class="btn" aria-label="Close note">Close</button>
       </div>
       <h2 id="title">Mirror</h2>
-      <p>A figure floats in glass, built from everyone who has stood before it. Cameras capture each visitor; for a moment, the figure returns their gaze and echoes their expression.</p>
-      <p>Then the portrait dissolves into Gaussian noise and reforms around what it has seen, folding each person’s features permanently into the collective sculpture. By observing it you alter what it becomes, and every visitor who follows meets a different reflection.</p>
-      <p class="fine">The Pepper’s Ghost installation reflects a 3D Gaussian splat portrait in glass. On a local GPU, <em>MirrorFlow</em>, a custom PyTorch model for continual learning and UV-Gaussian diffusion, creates cross-visitor chimeras from 25,600 surface Gaussians.</p>
-      <p class="fine">This browser edition uses WebGL2 for 3D Gaussian splats and MediaPipe to track 468 facial landmarks. With Camera on, each absorbed portrait is saved in IndexedDB on this device until you reset the gallery or clear site data. Camera images stay here.</p>
+      <p>A figure suspended in a glass column turns to meet your gaze. Its face carries a little of everyone who has stood before it.</p>
+      <p>Turn on the camera and look into the glass. Over the next few moments, the shape and colour of your features slowly enter the portrait. Look away to leave that trace for the next visitor.</p>
+      <p class="fine">Without the camera, the figure follows your pointer as three studio portraits move slowly through the collective face. Drag to orbit. For a physical reflection, choose four-sided acrylic or a single pane of glass at 45°.</p>
+      <p class="fine">MediaPipe tracks your irises and 468 facial landmarks on this device. Once you have looked long enough, looking away or stopping the camera saves the blended portrait here. Reset gallery memory to erase it. Camera images stay on this device.</p>
       <div class="utilities">
         <button id="btn-ply">Export .ply <span aria-hidden="true">↓</span></button>
         <label>Invert pyramid<input id="btn-invert" type="checkbox"></label>
-        <label>Auto-dissolve<input id="btn-automorph" type="checkbox" checked></label>
+        <button id="btn-capture" disabled>Absorb now</button>
         <label>Show diagnostics<input id="btn-hud" type="checkbox"></label>
         <div id="hud" hidden>
           <dl>
-            <div><dt>Gaussians</dt><dd id="hud-splats"></dd></div>
+            <div><dt>Vertices</dt><dd id="hud-vertices"></dd></div>
             <div><dt>Frames per second</dt><dd id="hud-fps"></dd></div>
             <div><dt>Portraits</dt><dd id="hud-mem"></dd></div>
             <div><dt>Camera</dt><dd id="hud-track">Off</dd></div>
@@ -79,8 +78,8 @@
           <button class="btn" id="erase">Erase portraits</button>
         </div>
       </div>
-      <p class="keys">Space to dissolve · H to hide · Tap to restore</p>
+      <p class="keys">H to hide · Tap to restore</p>
     </aside>
-    <script type="module" src="mirror.js"></script>
+    <script type="module" src="mirror.js?v=3"></script>
   </body>
 </html>

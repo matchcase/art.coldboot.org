@@ -1,17 +1,17 @@
 // Classic worker: the MediaPipe WASM loader uses importScripts. Both tracking
 // and UV rasterization run off the animation thread, with one frame in flight.
-let camera, tracker, delegate, atlas, face, fit, exposure, create;
+let camera, tracker, delegate, atlas, face, fit, normalizePortrait, create;
 
 async function initialize() {
   const [vision, canonical] = await Promise.all([
-    import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.18/+esm'),
+    import('../gazer/vendor/vision_bundle.mjs'),
     import('./canonical.js')
   ]);
   const files = await vision.FilesetResolver.forVisionTasks(
-    'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.18/wasm');
+    new URL('../gazer/vendor/wasm', self.location.href).href);
   face = await canonical.loadFace();
   fit = canonical.fit;
-  exposure = canonical.exposure;
+  ({normalizePortrait} = await import('./memory.js'));
   atlas = new canonical.Atlas(face);
   const modelAssetPath = new URL('../assets/models/face_landmarker.task', self.location.href).href;
   create = async type => {
@@ -21,7 +21,7 @@ async function initialize() {
     return vision.FaceLandmarker.createFromOptions(files, {
       baseOptions: {modelAssetPath, delegate},
       runningMode: 'VIDEO', numFaces: 1,
-      outputFaceBlendshapes: true, outputFacialTransformationMatrixes: true
+      outputFacialTransformationMatrixes: true
     });
   };
   try {
@@ -54,9 +54,24 @@ self.onmessage = async ({data: {frame, time}}) => {
     const matrix = result.facialTransformationMatrixes[0]?.data;
     if (!points || !matrix) return postMessage({missing: true});
     const positions = fit(face, points, matrix, frame.width / frame.height);
-    const weights = Object.fromEntries(result.faceBlendshapes[0].categories.map(c => [c.categoryName, c.score]));
-    const photo = atlas.bake(camera.getImageData(0, 0, frame.width, frame.height), points);
-    postMessage({photo, gains:exposure(photo), shape:positions, weights, matrix, delegate}, [photo.buffer, positions.buffer]);
+    const clamp = v => Math.max(-1,Math.min(1,v));
+    const eye = (iris,a,b,upper,lower) => {
+      const width = Math.max(.001,Math.abs(points[b].x-points[a].x));
+      return [(points[iris].x-(points[a].x+points[b].x)/2)/width,
+        (points[iris].y-(points[upper].y+points[lower].y)/2)/width];
+    };
+    const left=eye(468,33,133,159,145), right=eye(473,362,263,386,374);
+    const irisX=(left[0]+right[0])/2, irisY=(left[1]+right[1])/2;
+    const pose={
+      yaw:.24*clamp(3.3*(points[168].x-.5)-.47*matrix[2]+1.3*irisX),
+      pitch:.14*clamp(3*(points[168].y-.46)+.55*matrix[6]+1.45*irisY)
+    };
+    const away=Math.abs(matrix[2])>.54 || Math.abs(matrix[6])>.47 ||
+      Math.abs(irisX)>.155 || Math.abs(irisY)>.115;
+    if (away) return postMessage({missing:true,pose});
+    const photo=atlas.bake(camera.getImageData(0,0,frame.width,frame.height),points);
+    const {texture}=normalizePortrait({photo,shape:positions});
+    postMessage({texture,shape:positions,pose,delegate},[texture.buffer,positions.buffer]);
   } catch (error) {
     postMessage({error: error.message || String(error)});
   } finally {

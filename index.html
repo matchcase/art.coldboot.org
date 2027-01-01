@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="description" content="Interactive works by Sarthak Shah. Mirror, a collective 3D Gaussian-splat portrait in glass, and Gazer, a text diffusion page reshaped by where you look.">
+    <meta name="description" content="Interactive works by Sarthak Shah. Mirror, a collective portrait in a glass column, and Gazer, a text diffusion page reshaped by where you look.">
     <meta property="og:title" content="Interactive works by Sarthak Shah">
     <meta property="og:description" content="Art that looks back. Two installations exploring reciprocal identity: Mirror and Gazer.">
     <meta property="og:image" content="https://art.coldboot.org/img/pyramid-plate.webp">
@@ -39,13 +39,13 @@
         <div class="works">
           <article class="work work-mirror">
             <div class="specimen" id="specimen-mirror">
-              <img src="img/mirror-still.webp?v=3" width="1200" height="840" alt="A full-color human portrait formed from 3D Gaussian splats suspended in pure black" fetchpriority="high">
+              <img src="img/mirror-still.webp?v=4" width="1200" height="840" alt="A collective portrait suspended in a glass column" fetchpriority="high">
               <canvas id="preview-mirror" aria-hidden="true"></canvas>
             </div>
             <div class="caption">
               <span class="no">01</span>
               <h2>Mirror</h2>
-              <p>A 3D Gaussian-splat portrait suspended in glass. Cameras capture each visitor and fold their features permanently into the collective figure, so every encounter reshapes what the next person sees.</p>
+              <p>A portrait suspended in a glass column follows your gaze. With the camera on, your features slowly join those of earlier visitors. The next person meets a slightly different face.</p>
               <a class="enter" href="mirror/">Enter Mirror <i class="arrow out" aria-hidden="true">↗</i></a>
             </div>
           </article>
@@ -53,7 +53,7 @@
           <article class="work work-gazer">
             <div class="specimen" id="specimen-gazer">
               <!-- Typeset still. gallery.js renders the live specimen above it. -->
-              <p class="passage">Between two stations, I saw a room in the <em>glass</em> of the train. A man sat at a table with a sheet of <em>paper</em> in his hands. Each time we passed a light, he turned the page. Beyond him the rain fell on a row of empty seats.</p>
+              <p class="passage">You look into a machine to find what it knows, and the looking leaves a <em>trace</em> inside its answer. Every word you hold steady becomes an <em>anchor</em> for the next sentence it invents. What it writes back quietly tilts where your eyes return. Neither mind stays untouched by the exchange. Between observer and instrument, habit turns into memory, and a borrowed voice begins to carry the shape of your attention.</p>
               <canvas id="preview-gazer" aria-hidden="true"></canvas>
             </div>
             <div class="caption">
@@ -105,7 +105,7 @@
 
             <div class="note">
               <h4>Mirror</h4>
-              <p>Set a clear acrylic pyramid point down on a tablet, or a single sheet of glass at 45°, and the 3D Gaussian-splat portrait lifts off the screen. Cameras capture each viewer so the figure echoes their gaze before dissolving into Gaussian noise and folding their features permanently into the collective sculpture. On a local GPU, <em>MirrorFlow</em> trains continually on 25,600 UV-Gaussians; in the browser, WebGL2 renders 19,800 depth-sorted splats with on-device 468-point MediaPipe tracking and <code>.ply</code> export.</p>
+              <p>A tablet and a clear acrylic pyramid, or a single pane at 45°, lift the portrait into the room. The figure turns to meet your gaze. As you look, a little of the shape and colour of your face enters the sculpture. When you turn away, the blended portrait stays on this device. In the browser, MediaPipe tracks your irises and 468 facial landmarks. You can export the sculpture as a <code>.ply</code> mesh.</p>
               <p class="links">
                 <a href="mirror/?mode=pyramid4">Four-sided projection <i class="arrow out" aria-hidden="true">↗</i></a>
                 <a href="mirror/?mode=peppers_single">Single-pane projection <i class="arrow out" aria-hidden="true">↗</i></a>
@@ -114,7 +114,7 @@
 
             <div class="note">
               <h4>Gazer</h4>
-              <p>Both works explore reciprocal identity: by observing the model you alter what it produces, and what it returns shifts where your attention settles next. In Gazer, eye tracking holds watched words in place as context while unwatched text dissolves and regenerates around them. The full installation runs Cornell’s MDLM Diffusion Transformer in PyTorch with direct in-Transformer gaze bias; this browser edition runs DistilBERT over six parallel masked-diffusion rounds in WebGPU or WebAssembly, with on-device MediaPipe iris tracking and five-point calibration.</p>
+              <p>Both works explore reciprocal identity: by observing the model you alter what it produces, and what it returns shifts where your attention settles next. In Gazer, eye tracking holds watched words in place as context while a new pass rewrites the surrounding words. The full installation runs Cornell’s MDLM Diffusion Transformer in PyTorch with direct in-Transformer gaze bias; this browser edition runs DistilBERT over six parallel masked-diffusion rounds in WebGPU or WebAssembly, with on-device MediaPipe iris tracking and five-point calibration.</p>
               <p class="links">
                 <a href="gazer/">Enter Gazer <i class="arrow out" aria-hidden="true">↗</i></a>
               </p>
@@ -133,6 +133,6 @@
       </footer>
     </div>
 
-    <script type="module" src="gallery.js?v=2"></script>
+    <script type="module" src="gallery.js?v=3"></script>
   </body>
 </html>

@@ -104,3 +104,5 @@ select.btn { field-sizing: content; }
 @media (min-width: 360px) and (max-width: 419.98px) {
   .home span { position: static; width: auto; height: auto; clip-path: none; }
 }
+.utilities button:disabled { color: #777; cursor: default; }
+#gl:focus { outline: none; }

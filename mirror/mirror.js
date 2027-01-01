@@ -1,6 +1,6 @@
 import {loadFace} from './canonical.js';
 import {Memory, gallery} from './memory.js';
-import {Portrait, COUNT, REST_POSE, DISSOLVE_SECONDS} from './portrait.js';
+import {Portrait, REST_POSE} from './portrait.js';
 import {Projection} from './projection.js';
 import {exportPLY} from './export.js';
 
@@ -8,7 +8,7 @@ const $ = id => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const still = params.get('still') === '1';
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const IDLE_MS = 45000;
+
 const status = text => { if ($('status').textContent !== text) $('status').textContent = text; };
 
 class Mirror {
@@ -16,29 +16,24 @@ class Mirror {
     const [face,seeds] = await Promise.all([loadFace(),gallery()]);
     this.memory = new Memory(seeds);
     await this.memory.open();
-    this.portrait = new Portrait(face);
-    this.projection = new Projection($('gl'),params);
-    this.turn = 0;
-    this.collective = this.portrait.synthesize(await this.memory.contributors(this.turn));
-    this.pose = {...REST_POSE};
-    this.session = 0;
-    this.fps = 0;
-    this.last = this.settled = performance.now();
+    this.portrait = new Portrait(face,this.memory);
+    this.projection = new Projection($('gl'),params,this.portrait);
+    this.portrait.listen($('gl'),()=>still || reduced || this.projection.drag || this.worker);
+    this.session = this.fps = this.idleTime = 0;
+    this.last = performance.now();
     this.bind();
     this.refresh();
     requestAnimationFrame(t => this.tick(t));
   }
 
   refresh() {
-    const {count,db,temporary} = this.memory;
+    const {base:{count},db,temporary} = this.memory;
     $('hud-mem').textContent = count;
-    const orbit = this.projection.mode === 'orbit3d';
-    const caption = this.live ? (this.absorbed ? '' : ' · save on dissolve') : (orbit ? ' · drag to orbit' : '');
-    const name = this.live && !this.absorbed ? 'Live mirror' : 'Collective memory';
-    const storage = !db || temporary.length ? ' · session only' : '';
-    const label = this.transition ? 'Dissolving · ' + count + ' portraits' :
-      name + ' · ' + count + ' portraits' + caption + storage;
-    status(this.message || label);
+    $('btn-capture').disabled = !this.portrait.viewer || !this.portrait.blendAlpha;
+    const mode = this.worker ? this.absorbed ? 'Absorbed' :
+      this.looking ? 'Gathering your features' : 'Looking for a face' : 'Collective portrait';
+    const hint = !this.worker && this.projection.mode==='orbit3d' ? ' · drag to orbit' : '';
+    status(this.message || mode+' · '+count+' portraits'+hint+(!db || temporary ? ' · session only' : ''));
   }
 
   note(open, restoreFocus = false) {
@@ -47,19 +42,18 @@ class Mirror {
     $('confirm').hidden = true;
     if (open) $('btn-close').focus({preventScroll:true});
     else if (restoreFocus) $('btn-note').focus({preventScroll:true});
-    else document.activeElement.blur();
+    else $('gl').focus({preventScroll:true});
   }
   hide() {
     if (!$('note').inert) this.note(false);
-    document.activeElement.blur();
+    $('gl').focus({preventScroll:true});
     document.body.classList.toggle('pure-black');
   }
   bind() {
     const view = this.projection;
-    $('hud-splats').textContent = COUNT.toLocaleString('en-US');
+    $('hud-vertices').textContent = (this.portrait.mesh.positions.length/3).toLocaleString('en-US');
     $('mode-select').value = view.mode;
     $('btn-invert').checked = view.invert;
-    $('btn-automorph').checked = !still && !reduced;
     document.body.classList.toggle('glass',view.mode !== 'orbit3d');
     $('mode-select').onchange = e => {
       view.dirty = true;
@@ -68,7 +62,6 @@ class Mirror {
       this.refresh();
     };
     $('btn-invert').onchange = e => { view.dirty = true; view.invert = e.target.checked; };
-    $('btn-automorph').onchange = () => { this.settled = performance.now(); };
     $('btn-note').onclick = () => this.note(true);
     $('btn-close').onclick = e => this.note(false, !e.detail);
     $('btn-hud').onchange = e => {
@@ -80,9 +73,9 @@ class Mirror {
       document.body.classList.remove('pure-black');
       if (!$('note').inert) this.note(false);
     });
-    $('btn-capture').onclick = () => this.dissolve();
+    $('btn-capture').onclick = () => this.absorb(true);
     $('btn-cam').onclick = () => this.worker || this.starting ? this.stopCamera() : this.camera();
-    $('btn-ply').onclick = () => exportPLY(this.portrait.frame);
+    $('btn-ply').onclick = () => exportPLY(this.projection);
     $('btn-reset').onclick = () => {
       $('confirm').hidden = false;
       $('cancel').focus();
@@ -94,11 +87,10 @@ class Mirror {
       this.stopCamera();
       try {
         await this.memory.reset();
-        this.turn = 0;
-        this.collective = this.portrait.synthesize(await this.memory.contributors(0));
-        this.transition = null;
-        view.dirty = true;
-        this.settled = performance.now();
+        this.portrait.elapsed=0;
+        this.portrait.galleryWeight=.35;
+        this.portrait.idle(0);
+        view.upload();
         this.note(false);
       } catch {
         this.message = 'Could not erase saved portraits';
@@ -118,48 +110,32 @@ class Mirror {
     };
     window.addEventListener('resize', () => view.resize());
     window.addEventListener('pagehide', () => this.stopCamera());
-    // A mouse click should leave Space available for the sculpture.
-    for (const button of document.querySelectorAll('.chrome button')) {
-      button.addEventListener('click', e => { if (e.detail) button.blur(); });
-    }
     window.addEventListener('keydown', e => {
       if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key.toLowerCase() === 'h') this.hide();
       if (e.key === 'Escape' && !$('note').inert) this.note(false, true);
-      if (e.code === 'Space' && !e.target.closest('select,input,button')) {
-        e.preventDefault();
-        this.dissolve();
-      }
     });
   }
 
-  get active() {
-    return this.live && !this.absorbed ? this.live.surface : this.collective;
+  absorb(force=false) {
+    if (!this.portrait.viewer) return;
+    this.absorbed=true;
+    const saved=this.portrait.finish(force);
+    this.projection.upload();
+    saved?.then(()=>this.refresh());
+    this.refresh();
   }
 
-  async dissolve() {
-    if (this.transition || this.pending) return;
-    this.pending = true;
-    if (this.live) this.message = null;
-    this.source = this.active;
-    try {
-      if (this.live && !this.absorbed) {
-        this.absorbed = true;
-        await this.memory.save(this.live);
-        this.turn = 0;
-      } else this.turn++;
-      const to = this.portrait.synthesize(await this.memory.contributors(this.turn));
-      this.transition = {from:this.source,to,elapsed:0};
-    } catch {
-      this.message = 'Could not read gallery memory';
-    } finally {
-      this.source = null;
-      this.pending = false;
-      this.refresh();
-    }
+  depart() {
+    this.absorb();
+    this.looking=false;
+    this.live=this.lastSeen=null;
+    this.absorbed=false;
+    this.refresh();
   }
 
   stopCamera(message = null) {
+    this.depart();
     this.session++;
     this.worker?.terminate();
     this.worker = this.live = this.lastSeen = null;
@@ -181,7 +157,7 @@ class Mirror {
     this.starting = true;
     $('btn-cam').textContent = 'Stop camera';
     $('btn-cam').setAttribute('aria-pressed','true');
-    this.message = 'Starting camera · absorbed faces are saved on this device';
+    this.message = 'Starting camera · the collective portrait stays on this device';
     this.refresh();
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
@@ -201,14 +177,13 @@ class Mirror {
         if (data.error) return this.stopCamera('Face tracking unavailable');
         if (data.ready) {
           this.starting = false;
-          this.message = 'Looking for a face';
+          this.message = null;
           this.refresh();
-        } else if (data.photo) this.detected(data);
-        else if (data.missing && this.lastSeen && performance.now()-this.lastSeen > 1600) {
-          if (!this.absorbed && $('btn-automorph').checked) this.dissolve();
-          this.live = this.lastSeen = null;
-          this.message = 'Looking for a face';
-          this.refresh();
+        } else if (data.texture) this.detected(data);
+        else if (data.missing) {
+          this.looking=false;
+          this.live=data.pose || null;
+          if (this.lastSeen!=null && performance.now()-this.lastSeen>1200) this.depart();
         }
       };
       worker.postMessage({});
@@ -219,6 +194,8 @@ class Mirror {
   async sample(now) {
     const worker = this.worker, video = $('webcam');
     if (!worker || this.starting || this.busy || video.readyState < 2 || video.currentTime === this.videoTime) return;
+    if (now-this.lastSample<65) return;
+    this.lastSample=now;
     this.busy = true;
     this.videoTime = video.currentTime;
     if (!$('hud').hidden && !$('note').inert) {
@@ -235,64 +212,42 @@ class Mirror {
     }
   }
   detected(data) {
-    const {matrix:m, shape, delegate} = data;
-    if (!this.live) {
-      this.settled = performance.now();
-      this.absorbed = false;
-      this.message = null;
-      $('hud-track').textContent = '468 · '+delegate;
-    } else {
-      for (let i = 0; i < shape.length; i++) shape[i] = .3*shape[i]+.7*this.live.shape[i];
-    }
-    this.lastSeen = performance.now();
-    data.pose = {
-      yaw: .72*Math.asin(Math.max(-1,Math.min(1,-m[2]))),
-      pitch: .65*Math.atan2(m[6],m[10]),
-      roll: .72*Math.atan2(m[1],m[0])
-    };
-    if (!this.absorbed) data.surface = this.portrait.synthesize([data,data,data,data]);
-    this.live = data;
+    const now=performance.now();
+    this.looking=true;
+    this.live=data.pose;
+    if (!this.absorbed) this.portrait.observe(data,(now-this.lastSeen)/1000);
+    this.lastSeen=now;
+    $('hud-track').textContent='468 + irises · '+data.delegate;
     this.refresh();
   }
 
   tick(now) {
-    const dt = Math.max(.001,(now-this.last)/1000);
-    this.last = now;
-    this.fps += (1/dt-this.fps)*(1-Math.exp(-3*dt));
+    const dt=Math.min(.25,Math.max(0,(now-this.last)/1000));
+    this.last=now;
+    this.fps+=(1/Math.max(.001,dt)-this.fps)*(1-Math.exp(-3*dt));
     this.sample(now);
-    const target = this.live && !this.absorbed ? this.live.pose : REST_POSE;
-    const follow = 1-Math.exp(-2.6*Math.min(dt,.1));
-    let moving = false;
-    for (const key in target) {
-      const delta = target[key]-this.pose[key];
-      if (Math.abs(delta) < .0001) this.pose[key] = target[key];
-      else {
-        this.pose[key] += delta*follow;
-        moving = true;
+    const {portrait:p,projection:view}=this;
+    const target=this.worker ? this.live || REST_POSE : p.pointer;
+    const moving=p.follow(target,dt);
+    if (this.worker || this.starting) {
+      if (p.viewer && this.looking && now-this.lastSeen<600) {
+        p.encounter(dt);
+        view.upload();
+        $('btn-capture').disabled=false;
+      } else if (p.galleryWeight>0) {
+        p.galleryWeight=Math.max(0,p.galleryWeight-dt*.55);
+        p.idle(0);
+        view.upload();
+      }
+    } else if (!still && !reduced) {
+      this.idleTime+=dt;
+      if (this.idleTime>=.12) {
+        p.idle(this.idleTime);
+        this.idleTime=0;
+        view.upload();
       }
     }
-    if (this.transition) {
-      this.transition.elapsed += Math.min(dt,.25);
-      if (this.transition.elapsed >= DISSOLVE_SECONDS) {
-        this.collective = this.transition.to;
-        this.transition = null;
-        this.settled = now;
-        this.refresh();
-      }
-    }
-    const idle = now-this.settled;
-    const due = this.live ? !this.absorbed && idle > 9000 : !this.worker && idle >= IDLE_MS;
-    if (due && !this.starting && $('btn-automorph').checked) this.dissolve();
-    // Leave the settled image on the glass, including the last frame
-    // after a dissolve or the return from a tracked pose.
-    const changing = moving || this.transition || (this.live && !this.absorbed);
-    if (changing || this.projection.dirty) {
-      this.projection.dirty = !!changing;
-      const active = this.source || this.active;
-      const {from = active,to = active,elapsed = 0} = this.transition || {};
-      const energy = this.portrait.update(from,to,elapsed/DISSOLVE_SECONDS,this.pose);
-      this.projection.draw(this.portrait.frame,energy,this.pose);
-    }
+    if (moving || view.dirty) view.draw();
     if (!$('hud').hidden) $('hud-fps').textContent = this.fps.toFixed(1);
     requestAnimationFrame(t => this.tick(t));
   }
