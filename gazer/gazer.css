@@ -6,7 +6,7 @@
   --room-rule: #303135;
   color-scheme: dark;
 }
-body, html { background: var(--ground); }
+body, html { background: var(--ground); height: 100%; height: 100dvh; }
 body { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
 .topbar, .controls {
   position: static;
@@ -35,17 +35,18 @@ main {
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
+  min-height: 0;
   overflow: auto;
+  overscroll-behavior: contain;
   scrollbar-width: thin;
   scrollbar-color: var(--room-rule) transparent;
-  padding-block: 18px;
+  padding: 18px calc(var(--edge) + env(safe-area-inset-right)) 18px calc(var(--edge) + env(safe-area-inset-left));
 }
 #passage {
   position: relative;
   margin-block: auto 0;
   width: min(700px, 80vw);
-  font: 400 clamp(26px, min(2.3vw, 3.7vh), 34px)/1.75 var(--serif);
+  font: 400 clamp(24px, min(2.3vw, 3.6dvh), 34px)/1.72 var(--serif);
   color: #686c75;
   user-select: none;
   -webkit-user-select: none;
@@ -128,22 +129,42 @@ h2 { font: 400 46px/1 var(--serif); margin: 38px 0 16px; }
 #monitor { padding: 8px 0 20px; }
 #monitor canvas { width: 100%; }
 @media (max-width: 759.98px) {
-  .topbar, .controls { --edge: clamp(16px, 5.5vw, 28px); }
+  .topbar, .controls, main { --edge: clamp(18px, 5.2vw, 28px); }
   .home span { position: static; clip-path: none; width: auto; height: auto; }
   .home.btn { width: auto; }
-  .controls { gap: 1px; }
+  .controls { gap: 2px; }
   .controls .cluster { display: flex; justify-content: space-between; gap: 0; }
-  .status { min-height: 20px; align-items: center; font-size: 11px; }
+  .status { min-height: 18px; align-items: center; font-size: 11px; }
   .topbar { gap: 10px; }
   .cluster { gap: 16px; }
   .btn { font-size: 12px; }
-  #passage { font-size: 26px; }
-  main { padding-block: 10px; }
+  main { padding-block: 8px; }
+  #passage {
+    width: min(560px, 100%);
+    font-size: clamp(17px, min(5.05vw, 2.95dvh), 23px);
+    line-height: 1.56;
+  }
+  #loader {
+    width: min(560px, 100%);
+    margin-block: 16px auto;
+  }
   #note { padding-block: calc(12px + env(safe-area-inset-top)) calc(18px + env(safe-area-inset-bottom)); }
   h2 { font-size: 40px; margin: 20px 0 12px; }
   #note .label { font-size: 21px; margin-bottom: 18px; }
   #note p { margin-top: 12px; line-height: 1.48; }
   .settings { margin-top: 20px; }
+}
+@media (max-height: 520px) {
+  main { padding-block: 6px; }
+  #passage {
+    width: min(680px, 100%);
+    font-size: clamp(15px, 3.8dvh, 21px);
+    line-height: 1.46;
+  }
+  #loader {
+    width: min(680px, 100%);
+    margin-block: 12px auto;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   #passage span { transition: none; }

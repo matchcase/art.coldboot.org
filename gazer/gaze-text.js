@@ -28,14 +28,16 @@ let camera, faces = [], lastFrame = 0, scan;
 let message, messageUntil = 0;
 
 function layout() {
-  const left = passage.offsetLeft;
-  const top = passage.offsetTop - passage.parentElement.scrollTop;
-  boxes = words.map(span => ({
-    x: left + span.offsetLeft + span.offsetWidth / 2,
-    y: top + span.offsetTop + span.offsetHeight / 2,
-    half: span.offsetWidth / 2,
-  }));
-  passage.classList.toggle('overflow', passage.offsetHeight > passage.parentElement.clientHeight - 20);
+  boxes = words.map(span => {
+    const r = span.getBoundingClientRect();
+    return {
+      x: r.left + r.width / 2,
+      y: r.top + r.height / 2,
+      half: r.width / 2,
+    };
+  });
+  const main = passage.parentElement;
+  passage.classList.toggle('overflow', main.scrollHeight > main.clientHeight + 4);
 }
 new ResizeObserver(layout).observe(passage);
 window.addEventListener('resize', layout);
@@ -478,6 +480,8 @@ $('btn-cam').onclick = toggleCamera;
 $('btn-diffuse').onclick = beginRewrite;
 $('btn-reset').onclick = reset;
 $('retry').onclick = loadModel;
+const fsSupported = !!(document.fullscreenEnabled || document.webkitFullscreenEnabled);
+if (!fsSupported) $('btn-fs').hidden = true;
 $('btn-fs').onclick = async () => {
   try {
     if (document.fullscreenElement) await document.exitFullscreen();
